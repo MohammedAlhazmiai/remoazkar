@@ -43,6 +43,7 @@ import com.example.ai.AppCheckInitializer
 import com.example.data.AthkarReminderScheduler
 import com.example.data.AppBackgroundStore
 import com.example.data.AppUpdateChecker
+import com.example.data.AppUpdateInfo
 import com.example.data.AppLocale
 import com.example.data.HijriCalendar
 import com.example.data.HisnRepository
@@ -102,6 +103,7 @@ import com.example.ui.screens.WirdScreen
 import com.example.ui.theme.AppFonts
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.ShareUtil
+import com.example.worker.AppUpdateWorker
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -113,6 +115,8 @@ class MainActivity : ComponentActivity() {
     private var pendingRoute: String?
         get() = pendingRouteState.value
         set(value) { pendingRouteState.value = value }
+
+    private val openUpdatePromptRequestedState = androidx.compose.runtime.mutableStateOf(false)
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op */ }
@@ -148,6 +152,7 @@ class MainActivity : ComponentActivity() {
         }
         runStartupStep("smart reader history") { SmartReaderBus.load(applicationContext) }
         runStartupStep("hijri offset") { HijriCalendar.initOffset(applicationContext) }
+        runStartupStep("app update worker") { AppUpdateWorker.schedule(applicationContext) }
 
         // تحميل بيانات القرآن وحصن المسلم في الذاكرة (خارج الخيط الرئيسي)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -298,7 +303,9 @@ class MainActivity : ComponentActivity() {
                             khatmahPagesDone = khatmahPagesDone,
                             khatmahActive = khatmahActive,
                             pageColor = preferences.pageColor,
-                            fontColor = preferences.fontColor
+                            fontColor = preferences.fontColor,
+                            openUpdateRequested = openUpdatePromptRequestedState.value,
+                            onConsumeOpenUpdateRequest = { openUpdatePromptRequestedState.value = false }
                         )
                     }
                 }
@@ -320,6 +327,11 @@ class MainActivity : ComponentActivity() {
 
     /** يوجّه المستخدم حسب الاختصار الذي ضغط عليه من شاشة المشغّل أو الويدجت. */
     private fun handleShortcutIntent(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_UPDATE, false) == true) {
+            openUpdatePromptRequestedState.value = true
+            pendingRoute = "home"
+            return
+        }
         val widgetRoute = intent?.getStringExtra(com.example.widget.HijriWidgetProvider.EXTRA_OPEN_ROUTE)
         if (!widgetRoute.isNullOrBlank()) {
             pendingRoute = widgetRoute
@@ -366,6 +378,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_SHORTCUT_AGE = "com.aistudio.zadulmuslim.kxmpzq.SHORTCUT_AGE_CALCULATOR"
         const val ACTION_SHORTCUT_TASBEEH = "com.aistudio.zadulmuslim.kxmpzq.SHORTCUT_FLOATING_TASBEEH"
         const val ACTION_SHORTCUT_AUDIO = "com.aistudio.zadulmuslim.kxmpzq.SHORTCUT_AUDIO_AZKAR"
+        const val EXTRA_OPEN_UPDATE = "extra_open_app_update"
     }
 }
 
@@ -387,7 +400,9 @@ private fun AppRoot(
     khatmahPagesDone: Int,
     khatmahActive: Boolean,
     pageColor: Long,
-    fontColor: Long
+    fontColor: Long,
+    openUpdateRequested: Boolean = false,
+    onConsumeOpenUpdateRequest: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -397,15 +412,22 @@ private fun AppRoot(
     }
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     var updateDialog by remember { mutableStateOf<UpdateDialogState?>(null) }
-    var automaticUpdateCheckStarted by rememberSaveable { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var promptedThisProcess by remember { mutableStateOf(false) }
     var showFloatingTasbeehGuide by rememberSaveable { mutableStateOf(false) }
 
     val requestUpdateCheck: () -> Unit = {
         updateDialog = UpdateDialogState.Checking
         scope.launch {
             updateDialog = when (val result = updateChecker.check(force = true)) {
-                is UpdateCheckResult.Available -> UpdateDialogState.Available(result.update)
-                UpdateCheckResult.UpToDate -> UpdateDialogState.UpToDate
+                is UpdateCheckResult.Available -> {
+                    availableUpdate = result.update
+                    UpdateDialogState.Available(result.update)
+                }
+                UpdateCheckResult.UpToDate -> {
+                    availableUpdate = null
+                    UpdateDialogState.UpToDate
+                }
                 UpdateCheckResult.NoPublishedRelease -> UpdateDialogState.NoPublishedRelease
                 UpdateCheckResult.Skipped -> UpdateDialogState.UpToDate
                 UpdateCheckResult.Failed -> UpdateDialogState.Failed
@@ -413,19 +435,39 @@ private fun AppRoot(
         }
     }
 
+    LaunchedEffect(openUpdateRequested) {
+        if (openUpdateRequested) {
+            onConsumeOpenUpdateRequest()
+            val known = availableUpdate
+            if (known != null) {
+                updateDialog = UpdateDialogState.Available(known)
+            } else {
+                requestUpdateCheck()
+            }
+        }
+    }
+
+    // فحص تلقائي عبر الإنترنت عند فتح التطبيق أو دخول الشاشة الرئيسية لإظهار إشعار التحديث فورًا
     LaunchedEffect(currentRoute) {
-        if (currentRoute == "home" && !automaticUpdateCheckStarted) {
-            automaticUpdateCheckStarted = true
-            if (updateChecker.shouldAutomaticallyCheck()) {
-                when (val result = updateChecker.check()) {
-                    is UpdateCheckResult.Available -> {
-                        if (!updateChecker.wasAutomaticallyPromptedFor(result.update.version)) {
-                            updateChecker.markAutomaticallyPrompted(result.update.version)
-                            updateDialog = UpdateDialogState.Available(result.update)
-                        }
+        if (currentRoute == "home") {
+            val forceLaunchCheck = !promptedThisProcess
+            when (val result = updateChecker.check(force = forceLaunchCheck)) {
+                is UpdateCheckResult.Available -> {
+                    availableUpdate = result.update
+                    if (!updateChecker.wasSystemNotifiedFor(result.update.version)) {
+                        NotificationHelper.showAppUpdateNotification(context, result.update)
+                        updateChecker.markSystemNotified(result.update.version)
                     }
-                    else -> Unit
+                    if (!promptedThisProcess) {
+                        promptedThisProcess = true
+                        updateChecker.markAutomaticallyPrompted(result.update.version)
+                        updateDialog = UpdateDialogState.Available(result.update)
+                    }
                 }
+                UpdateCheckResult.UpToDate -> {
+                    availableUpdate = null
+                }
+                else -> Unit
             }
         }
     }
@@ -508,6 +550,10 @@ private fun AppRoot(
                         onIslamicAiClick = { navController.navigate("islamic_ai_assistant") },
                         onKhushooClick = { navController.navigate("khushoo") },
                         onHifzTesterClick = { navController.navigate("hifz_tester") },
+                        availableUpdate = availableUpdate,
+                        onUpdateBannerClick = { update ->
+                            updateDialog = UpdateDialogState.Available(update)
+                        },
                         onResumeQuranClick = { surah, page -> navController.navigate("quran_reader/$surah/$page") },
                         khatmahPagesDone = khatmahPagesDone,
                         khatmahActive = khatmahActive,

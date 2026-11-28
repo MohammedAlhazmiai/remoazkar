@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppBackgroundStore
+import com.example.data.AppUpdateInfo
 import com.example.data.HijriCalendar
 import com.example.data.HisnChapter
 import com.example.data.HisnRepository
@@ -50,6 +51,7 @@ import com.example.data.RuqyahData
 import com.example.data.TtsManager
 import com.example.ui.components.HomeOnboardingTourDialog
 import com.example.ui.components.SmartReaderBus
+import com.example.ui.components.copyDirectUpdateUrl
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +85,8 @@ fun HomeScreen(
     onIslamicAiClick: () -> Unit = {},
     onKhushooClick: () -> Unit = {},
     onHifzTesterClick: () -> Unit = {},
+    availableUpdate: AppUpdateInfo? = null,
+    onUpdateBannerClick: (AppUpdateInfo) -> Unit = {},
     onResumeQuranClick: (Int, Int) -> Unit = { _, _ -> onQuranClick() },
     khatmahPagesDone: Int = 0,
     khatmahActive: Boolean = false
@@ -255,6 +259,15 @@ fun HomeScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+            if (availableUpdate != null) {
+                item {
+                    InAppUpdateNoticeBanner(
+                        update = availableUpdate,
+                        onOpenUpdate = { onUpdateBannerClick(availableUpdate) },
+                        onCopyLink = { copyDirectUpdateUrl(context, availableUpdate.downloadUrl) }
+                    )
+                }
+            }
             if (activeSeason != null) {
                 item {
                     SeasonalOccasionBanner(
@@ -948,6 +961,72 @@ private fun DailyStatChip(
                 maxLines = 1,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+@Composable
+private fun InAppUpdateNoticeBanner(
+    update: AppUpdateInfo,
+    onOpenUpdate: () -> Unit,
+    onCopyLink: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenUpdate)
+            .testTag("home_update_available_banner"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF8B5E00)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33FFFFFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SystemUpdate,
+                    contentDescription = null,
+                    tint = Color(0xFFFFF4C8),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "يتوفر تحديث جديد (${update.version}) — يلزم التحديث",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+                Text(
+                    text = "اضغط للتحميل المباشر الخارجي دون الحاجة لتسجيل الدخول في GitHub",
+                    color = Color(0xFFFFF4D6),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            IconButton(
+                onClick = onCopyLink,
+                modifier = Modifier
+                    .size(44.dp)
+                    .testTag("home_update_copy_link_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "نسخ رابط التحميل المباشر",
+                    tint = Color.White
+                )
+            }
         }
     }
 }

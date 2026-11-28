@@ -41,7 +41,9 @@ object NotificationHelper {
     const val CHANNEL_HUMAN_TEXT_AZKAR = "zad_human_text_azkar_v1"
     const val CHANNEL_PRAYERS = "zad_prayers_adhan_v2"
     const val CHANNEL_PRAYERS_SILENT = "zad_prayers_silent"
+    const val CHANNEL_APP_UPDATES = "zad_app_updates_v1"
     const val NOTIFICATION_ID_HUMAN_TEXT_AZKAR = 7045
+    const val NOTIFICATION_ID_APP_UPDATE = 7090
 
     private const val TAG = "NotificationHelper"
 
@@ -157,6 +159,17 @@ object NotificationHelper {
             enableVibration(false)
         }
 
+        val appUpdates = NotificationChannel(
+            CHANNEL_APP_UPDATES,
+            "تحديثات التطبيق التلقائية",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "إشعار تلقائي عند توفر إصدار جديد للتطبيق مع رابط التحميل المباشر"
+            enableVibration(true)
+            enableLights(true)
+            setSound(soundUri, audioAttrs)
+        }
+
         nm.createNotificationChannel(reminders)
         nm.createNotificationChannel(remindersSilent)
         nm.createNotificationChannel(daily)
@@ -166,6 +179,7 @@ object NotificationHelper {
         nm.createNotificationChannel(humanTextAzkar)
         nm.createNotificationChannel(prayers)
         nm.createNotificationChannel(prayersSilent)
+        nm.createNotificationChannel(appUpdates)
     }
 
     /** يختار القناة المناسبة حسب إعداد الصوت في التطبيق. */
@@ -549,5 +563,56 @@ object NotificationHelper {
             )
         }
         return channelId
+    }
+
+    /**
+     * يرسل إشعارًا تلقائيًا عند وجود تحديث جديد منشور على المستودع،
+     * مع زر فتح التطبيق أو التحميل المباشر الخارجي دون الحاجة لتسجيل الدخول في GitHub.
+     */
+    fun showAppUpdateNotification(context: Context, update: AppUpdateInfo) {
+        val appContext = context.applicationContext
+        createChannels(appContext)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+
+        val openAppIntent = Intent(appContext, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(MainActivity.EXTRA_OPEN_UPDATE, true)
+        }
+        val openPending = PendingIntent.getActivity(appContext, NOTIFICATION_ID_APP_UPDATE, openAppIntent, flags)
+
+        val directDownloadIntent = Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val downloadPending = PendingIntent.getActivity(
+            appContext,
+            NOTIFICATION_ID_APP_UPDATE + 1,
+            directDownloadIntent,
+            flags
+        )
+
+        val title = "يتوفر تحديث جديد (${update.version}) — يلزم التحديث"
+        val body = "صدر إصدار جديد لزاد المسلم. اضغط للتحميل المباشر بدون تسجيل دخول في GitHub:\n${update.downloadUrl}"
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_APP_UPDATES)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title)
+            .setContentText("يلزم تحديث التطبيق إلى ${update.version} • التحميل مباشر")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(openPending)
+            .addAction(android.R.drawable.stat_sys_download, "تحميل مباشر", downloadPending)
+
+        try {
+            NotificationManagerCompat.from(appContext).notify(NOTIFICATION_ID_APP_UPDATE, builder.build())
+        } catch (_: SecurityException) {
+            // إذن الإشعارات غير ممنوح
+        }
     }
 }
