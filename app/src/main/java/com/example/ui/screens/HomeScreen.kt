@@ -81,6 +81,8 @@ fun HomeScreen(
     onPrayerTimesClick: () -> Unit = {},
     onQiblaClick: () -> Unit = {},
     onIslamicAiClick: () -> Unit = {},
+    onKhushooClick: () -> Unit = {},
+    onHifzTesterClick: () -> Unit = {},
     onResumeQuranClick: (Int, Int) -> Unit = { _, _ -> onQuranClick() },
     khatmahPagesDone: Int = 0,
     khatmahActive: Boolean = false
@@ -207,6 +209,9 @@ fun HomeScreen(
                 }
             }
 
+            val isPrayerBgActive = remember(prayerRevision) {
+                PrayerStore.isPrayerBackgroundEnabled(context)
+            }
             if (customBitmap != null) {
                 Image(
                     bitmap = customBitmap,
@@ -215,7 +220,9 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                val homeBgDrawable = AppBackgroundStore.currentHomeDrawable()
+                val homeBgDrawable = remember(prayerRevision, bgRevision, isPrayerBgActive) {
+                    AppBackgroundStore.currentHomeDrawable(context)
+                }
                 Crossfade(
                     targetState = homeBgDrawable,
                     animationSpec = tween(durationMillis = 600),
@@ -229,7 +236,7 @@ fun HomeScreen(
                     )
                 }
             }
-            val activeSeason = if (customBitmap == null) AppBackgroundStore.currentHomeSeason() else null
+            val activeSeason = if (customBitmap == null && !isPrayerBgActive) AppBackgroundStore.currentHomeSeason() else null
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -315,9 +322,15 @@ fun HomeScreen(
             }
             item { HomeSectionTitle("القرآن الكريم") }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FeatureCard("القرآن الكريم", "114 سورة", Icons.Default.MenuBook, Modifier.weight(1f), onQuranClick)
-                    FeatureCard("خطة ختم القرآن", "604 صفحة ÷ المدة", Icons.Default.EventAvailable, Modifier.weight(1f), onKhatmahClick)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FeatureCard("القرآن الكريم", "114 سورة", Icons.Default.MenuBook, Modifier.weight(1f), onQuranClick)
+                        FeatureCard("خطة ختم القرآن", "604 صفحة ÷ المدة", Icons.Default.EventAvailable, Modifier.weight(1f), onKhatmahClick)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FeatureCard("مختبر الحفظ الذكي", "إخفاء واختبار وتسميع", Icons.Default.School, Modifier.weight(1f), onHifzTesterClick)
+                        FeatureCard("خلوة السكينة", "تنفس وذكر وهدوء نفسي", Icons.Default.SelfImprovement, Modifier.weight(1f), onKhushooClick)
+                    }
                 }
             }
             item { HomeSectionTitle("الذكر والاستماع") }

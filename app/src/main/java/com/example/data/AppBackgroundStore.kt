@@ -45,6 +45,11 @@ object AppBackgroundStore {
      * مجموعة الخلفيات الإسلامية الدينية المولّدة والمصممة لصفحات التطبيق.
      */
     val builtInBackgrounds: List<BuiltInIslamicBackground> = listOf(
+        BuiltInIslamicBackground("prayer_fajr", "صلاة الفجر", R.drawable.img_prayer_fajr),
+        BuiltInIslamicBackground("prayer_dhuhr", "صلاة الظهر", R.drawable.img_prayer_dhuhr),
+        BuiltInIslamicBackground("prayer_asr", "صلاة العصر", R.drawable.img_prayer_asr),
+        BuiltInIslamicBackground("prayer_maghrib", "صلاة المغرب", R.drawable.img_prayer_maghrib),
+        BuiltInIslamicBackground("prayer_isha", "صلاة العشاء", R.drawable.img_prayer_isha),
         BuiltInIslamicBackground("mosque", "أروقة المسجد", R.drawable.img_islamic_bg_mosque),
         BuiltInIslamicBackground("arabesque", "زخرفة إسلامية", R.drawable.img_islamic_bg_arabesque),
         BuiltInIslamicBackground("night", "هلال وليلة", R.drawable.img_islamic_bg_night),
@@ -101,10 +106,17 @@ object AppBackgroundStore {
     var currentSeasonalIndex by mutableIntStateOf(0)
         private set
 
+    fun notifyRevisionChanged() {
+        revision++
+    }
+
     fun currentHomeSeason(): SeasonalOccasionTheme? = SeasonalBackgrounds.currentSeason()
 
     @DrawableRes
-    fun currentHomeDrawable(): Int {
+    fun currentHomeDrawable(context: Context? = null): Int {
+        if (context != null && PrayerStore.isPrayerBackgroundEnabled(context)) {
+            return PrayerStore.drawableForPrayer(PrayerStore.currentActivePrayer(context))
+        }
         val season = SeasonalBackgrounds.currentSeason()
         if (season != null && season.drawables.isNotEmpty()) {
             return season.drawables[currentSeasonalIndex.mod(season.drawables.size)]
@@ -225,6 +237,11 @@ object AppBackgroundStore {
         val overrideId = prefs(context).getString(KEY_BUILTIN_PREFIX + pageKey, null)
         if (overrideId != null) {
             builtInBackgrounds.firstOrNull { it.id == overrideId }?.let { return it.drawableRes }
+        }
+        if (PrayerStore.isPrayerBackgroundEnabled(context) &&
+            (pageKey == "prayer_times" || pageKey == "qibla" || pageKey == "reminders" || pageKey == "wird")
+        ) {
+            return PrayerStore.drawableForPrayer(PrayerStore.currentActivePrayer(context))
         }
         return defaultDrawableForPage(pageKey)
     }

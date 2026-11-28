@@ -1,21 +1,26 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,8 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -46,12 +53,16 @@ import com.example.data.PrayerCalculationMethod
 import com.example.data.PrayerStore
 import com.example.data.PrayerType
 import com.example.data.ResolvedPrayerTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrayerTimesScreen(onBackClick: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val rev = PrayerStore.revision
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -72,11 +83,22 @@ fun PrayerTimesScreen(onBackClick: () -> Unit) {
 
     var notifEnabled by remember(rev) { mutableStateOf(PrayerStore.isNotificationsEnabled(context)) }
     var adhanSoundEnabled by remember(rev) { mutableStateOf(PrayerStore.isAdhanSoundEnabled(context)) }
+    var prayerBgEnabled by remember(rev) { mutableStateOf(PrayerStore.isPrayerBackgroundEnabled(context)) }
+    var prayerLockEnabled by remember(rev) { mutableStateOf(PrayerStore.isPrayerLockScreenEnabled(context)) }
+    var autoLockWallpaper by remember(rev) { mutableStateOf(PrayerStore.isAutoSystemLockWallpaperEnabled(context)) }
+    val completedRawatib = remember(rev) { PrayerStore.completedRawatibIds(context) }
     var leadMinutes by remember(rev) { mutableIntStateOf(PrayerStore.leadMinutes(context)) }
     var selectedMethod by remember(rev) { mutableStateOf(PrayerStore.method(context)) }
     var selectedMadhab by remember(rev) { mutableStateOf(PrayerStore.madhab(context)) }
     var hasNotifPerm by remember { mutableStateOf(PrayerAlarmScheduler.hasNotificationPermission(context)) }
     var canScheduleExact by remember { mutableStateOf(PrayerAlarmScheduler.canScheduleExactAlarms(context)) }
+    var canFullScreenIntent by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.canUseFullScreenIntent() ?: true
+            } else true
+        )
+    }
     var ignoringBattery by remember { mutableStateOf(HumanAzkarScheduler.isIgnoringBatteryOptimizations(context)) }
     var isLocating by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -91,6 +113,10 @@ fun PrayerTimesScreen(onBackClick: () -> Unit) {
                 hasNotifPerm = PrayerAlarmScheduler.hasNotificationPermission(context)
                 canScheduleExact = PrayerAlarmScheduler.canScheduleExactAlarms(context)
                 ignoringBattery = HumanAzkarScheduler.isIgnoringBatteryOptimizations(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    canFullScreenIntent = (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                        ?.canUseFullScreenIntent() ?: true
+                }
                 if (notifEnabled) {
                     PrayerAlarmScheduler.scheduleAll(context)
                 }
@@ -336,6 +362,97 @@ fun PrayerTimesScreen(onBackClick: () -> Unit) {
                             )
                         }
 
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("صور أوقات الصلاة في الخلفية", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "يبدّل خلفية الشاشة الرئيسية والمواقيت حسب وقت كل صلاة",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = prayerBgEnabled,
+                                onCheckedChange = { checked ->
+                                    prayerBgEnabled = checked
+                                    PrayerStore.setPrayerBackgroundEnabled(context, checked)
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("ظهور صورة الصلاة على قفل الشاشة", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "تعرض شاشة أذان كاملة بصورة الصلاة عند دخول الوقت",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = prayerLockEnabled,
+                                onCheckedChange = { checked ->
+                                    prayerLockEnabled = checked
+                                    PrayerStore.setPrayerLockScreenEnabled(context, checked)
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("تحديث خلفية قفل الهاتف تلقائيًا", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "تعيين صورة وقت الصلاة تلقائيًا لخلفية قفل الجهاز عند الأذان",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = autoLockWallpaper,
+                                onCheckedChange = { checked ->
+                                    autoLockWallpaper = checked
+                                    PrayerStore.setAutoSystemLockWallpaperEnabled(context, checked)
+                                }
+                            )
+                        }
+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && prayerLockEnabled && !canFullScreenIntent) {
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                                Uri.fromParts("package", context.packageName, null)
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("منح إذن الظهور الكامل على شاشة القفل (أندرويد 14+)")
+                            }
+                        }
+
                         if (notifEnabled && (!hasNotifPerm || !canScheduleExact || !ignoringBattery)) {
                             Spacer(Modifier.height(8.dp))
                             Surface(
@@ -502,6 +619,179 @@ fun PrayerTimesScreen(onBackClick: () -> Unit) {
                                 Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("تلقائي")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "معرض صور أوقات الصلاة الخمسة",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            "تصاميم مخصصة لكل وقت صلاة تظهر في خلفية التطبيق وشاشة القفل عند الأذان.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(PrayerType.entries) { pType ->
+                                Card(
+                                    modifier = Modifier.width(152.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                                ) {
+                                    Box(modifier = Modifier.height(210.dp)) {
+                                        Image(
+                                            painter = painterResource(id = PrayerStore.drawableForPrayer(pType)),
+                                            contentDescription = pType.notificationTitle,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        0.3f to Color.Transparent,
+                                                        1f to Color(0xCC06120D)
+                                                    )
+                                                )
+                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                pType.notificationTitle,
+                                                color = Color(0xFFFFD36A),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        context.startActivity(
+                                                            PrayerLockScreenActivity.createIntent(
+                                                                context = context,
+                                                                prayerType = pType,
+                                                                notificationId = pType.requestCode,
+                                                                title = "معاينة: ${pType.notificationTitle}",
+                                                                body = pType.notificationBody
+                                                            )
+                                                        )
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.weight(1f).height(34.dp)
+                                                ) {
+                                                    Text("معاينة", fontSize = 11.sp)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            val ok = withContext(Dispatchers.IO) {
+                                                                PrayerStore.applySystemLockWallpaper(context, pType)
+                                                            }
+                                                            Toast.makeText(
+                                                                context,
+                                                                if (ok) "تم تعيين صورة ${pType.notificationTitle} لقفل الشاشة"
+                                                                else "تعذّر تعيين خلفية النظام",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.weight(1f).height(34.dp),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                                                ) {
+                                                    Text("قفل", fontSize = 11.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                val totalRakaatDone = remember(completedRawatib) {
+                    PrayerStore.sunnahRawatibList.filter { completedRawatib.contains(it.id) }.sumOf { it.rakaat }
+                }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("prayer_sunnah_rawatib_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "السنن الرواتب اليومية (12 ركعة)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "$totalRakaatDone / 12",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (totalRakaatDone / 12f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                        )
+                        Text(
+                            "«من صلى اثنتي عشرة ركعة في يوم وليلة بُني له بهن بيت في الجنة» (رواه مسلم)",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        PrayerStore.sunnahRawatibList.forEach { sunnah ->
+                            val checked = completedRawatib.contains(sunnah.id)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { PrayerStore.toggleRawatib(context, sunnah.id) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { PrayerStore.toggleRawatib(context, sunnah.id) }
+                                )
+                                Text(
+                                    text = sunnah.title,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 13.sp,
+                                    fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal
+                                )
+                                Text(
+                                    text = "${sunnah.rakaat} ركعات",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }

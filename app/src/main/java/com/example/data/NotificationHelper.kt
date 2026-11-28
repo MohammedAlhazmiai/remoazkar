@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -20,6 +22,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.service.AudioAzkarPlaybackService
 import com.example.service.PlaybackWakeLock
+import com.example.ui.screens.PrayerLockScreenActivity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -178,14 +181,96 @@ object NotificationHelper {
         }
     }
 
-    fun showPrayerNotification(context: Context, id: Int, title: String, body: String) {
-        show(context, id, title, body, CHANNEL_PRAYERS)
+    fun showPrayerNotification(
+        context: Context,
+        id: Int,
+        title: String,
+        body: String,
+        prayerType: PrayerType? = null
+    ) {
+        val appContext = context.applicationContext
+        createChannels(appContext)
+
+        val resolvedType = prayerType ?: PrayerStore.currentActivePrayer(appContext)
+        val soundEnabled = PreferencesManager.isNotificationSoundEnabled(appContext)
+        val targetChannel = resolveChannel(CHANNEL_PRAYERS, soundEnabled)
+
+        val tapIntent = PrayerLockScreenActivity.createIntent(
+            context = appContext,
+            prayerType = resolvedType,
+            notificationId = id,
+            title = title,
+            body = body
+        )
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val contentPi = PendingIntent.getActivity(appContext, id, tapIntent, flags)
+
+        val lockScreenEnabled = PrayerStore.isPrayerLockScreenEnabled(appContext)
+        val fullScreenPi = if (lockScreenEnabled) {
+            PendingIntent.getActivity(appContext, id + 200, tapIntent, flags)
+        } else {
+            null
+        }
+
+        val prayerBitmap = runCatching {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+            BitmapFactory.decodeResource(
+                appContext.resources,
+                PrayerStore.drawableForPrayer(resolvedType),
+                opts
+            )
+        }.getOrNull()
+
+        val builder = NotificationCompat.Builder(appContext, targetChannel)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(contentPi)
+            .setSound(null)
+
+        if (prayerBitmap != null) {
+            builder.setLargeIcon(prayerBitmap)
+            builder.setStyle(
+                NotificationCompat.BigPictureStyle()
+                    .bigPicture(prayerBitmap)
+                    .bigLargeIcon(null as Bitmap?)
+                    .setSummaryText(body)
+            )
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        }
+
+        if (fullScreenPi != null) {
+            builder.setFullScreenIntent(fullScreenPi, true)
+        }
+
+        if (soundEnabled) {
+            builder.setVibrate(longArrayOf(0, 500, 250, 500))
+        } else {
+            builder.setSilent(true)
+            builder.setVibrate(null)
+        }
+
+        try {
+            NotificationManagerCompat.from(appContext).notify(id, builder.build())
+        } catch (_: SecurityException) {
+            // إذن الإشعارات غير ممنوح
+        }
     }
 
     /**
      * يُطلق تنبيه الصلاة الكامل عند حلول موعد التذكير فقط:
-     * 1) يُظهر إشعار الصلاة عالي الأولوية (حتى في شاشة القفل).
-     * 2) يُشغّل صوت بداية الأذان (R.raw.adhan_start) مرة واحدة فقط إذا كان مفعّلاً.
+     * 1) يُظهر إشعار الصلاة عالي الأولوية بالصورة المخصصة لكل وقت + واجهة قفل الشاشة.
+     * 2) يحدّث خلفية شاشة القفل تلقائيًا إن كان الخيار مفعّلاً.
+     * 3) يُشغّل صوت بداية الأذان (R.raw.adhan_start) مرة واحدة فقط إذا كان مفعّلاً.
      */
     fun triggerPrayerReminderAlert(
         context: Context,
@@ -193,10 +278,20 @@ object NotificationHelper {
         title: String,
         body: String,
         playAdhanStart: Boolean = true,
-        pendingResult: BroadcastReceiver.PendingResult? = null
+        pendingResult: BroadcastReceiver.PendingResult? = null,
+        prayerType: PrayerType? = null
     ) {
         val appContext = context.applicationContext
-        showPrayerNotification(appContext, id, title, body)
+        val resolvedType = prayerType ?: PrayerStore.currentActivePrayer(appContext)
+        PrayerStore.recordPrayerEntered(appContext, resolvedType)
+
+        if (PrayerStore.isAutoSystemLockWallpaperEnabled(appContext)) {
+            thread(start = true, name = "PrayerLockWallpaperUpdater") {
+                PrayerStore.applySystemLockWallpaper(appContext, resolvedType)
+            }
+        }
+
+        showPrayerNotification(appContext, id, title, body, resolvedType)
 
         val shouldPlayAdhan = playAdhanStart &&
             PreferencesManager.isNotificationSoundEnabled(appContext) &&

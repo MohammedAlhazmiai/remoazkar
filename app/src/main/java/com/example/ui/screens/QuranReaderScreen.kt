@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NavigateBefore
 import androidx.compose.material.icons.filled.NavigateNext
@@ -125,11 +127,17 @@ fun QuranReaderScreen(
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var isZoomLocked by rememberSaveable { mutableStateOf(false) }
     var mushafViewportSize by remember { mutableStateOf(IntSize.Zero) }
 
     val isTextMode = readerPrefs.textMode
     val themeIndex = readerPrefs.themeIndex
     val textFontSp = readerPrefs.textFontSp
+    LaunchedEffect(zoomScale, isTextMode) {
+        if (isTextMode || zoomScale <= 1.02f) {
+            isZoomLocked = false
+        }
+    }
     val isCurrentBookmarked = remember(readerPrefs.bookmarks, pageIndex) {
         val pageOneBased = pageIndex + 1
         readerPrefs.bookmarks.any { it.startsWith("$pageOneBased|") }
@@ -233,6 +241,7 @@ fun QuranReaderScreen(
         } else {
             val nextScale = (zoomScale - 0.35f).coerceAtLeast(1f)
             zoomScale = nextScale
+            if (nextScale <= 1.02f) isZoomLocked = false
             panOffset = clampPan(panOffset, nextScale)
         }
     }
@@ -241,8 +250,22 @@ fun QuranReaderScreen(
         if (isTextMode) {
             scope.launch { prefs.setQuranTextFontSp(26f) }
         } else {
+            isZoomLocked = false
             zoomScale = 1f
             panOffset = Offset.Zero
+        }
+    }
+
+    val toggleZoomLock: () -> Unit = {
+        if (!isTextMode && zoomScale > 1.04f) {
+            val nextLocked = !isZoomLocked
+            isZoomLocked = nextLocked
+            Toast.makeText(
+                context,
+                if (nextLocked) "تم تثبيت التكبير — اسحب يمينًا للتالية ويسارًا للسابقة"
+                else "تم إلغاء تثبيت التكبير",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -251,7 +274,7 @@ fun QuranReaderScreen(
             activeSurahNumber -= 1
         } else if (pageIndex > 0) {
             pageIndex -= 1
-            zoomScale = 1f
+            if (!isZoomLocked) zoomScale = 1f
             panOffset = Offset.Zero
         }
     }
@@ -261,7 +284,7 @@ fun QuranReaderScreen(
             activeSurahNumber += 1
         } else if (pageIndex < pageCount - 1) {
             pageIndex += 1
-            zoomScale = 1f
+            if (!isZoomLocked) zoomScale = 1f
             panOffset = Offset.Zero
         }
     }
@@ -434,6 +457,28 @@ fun QuranReaderScreen(
                                 Icon(Icons.Default.ZoomIn, contentDescription = "تكبير الصفحة")
                             }
 
+                            if (!isTextMode && zoomScale > 1.04f) {
+                                FilterChip(
+                                    selected = isZoomLocked,
+                                    onClick = toggleZoomLock,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (isZoomLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            if (isZoomLocked) "التكبير مثبّت" else "تثبيت التكبير",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("quran_lock_zoom_button")
+                                )
+                            }
+
                             AssistChip(
                                 onClick = {
                                     scope.launch { prefs.setQuranReaderTheme((themeIndex + 1) % 3) }
@@ -515,17 +560,23 @@ fun QuranReaderScreen(
                             pageCount = pageCount,
                             zoomScale = zoomScale,
                             panOffset = panOffset,
+                            isZoomLocked = isZoomLocked,
                             colorFilter = pdfColorFilter,
                             onViewportChanged = { mushafViewportSize = it },
                             onTransform = { nextScale, deltaPan ->
-                                val clampedScale = nextScale.coerceIn(1f, 3.8f)
+                                val clampedScale = if (isZoomLocked) zoomScale else nextScale.coerceIn(1f, 3.8f)
                                 zoomScale = clampedScale
                                 panOffset = clampPan(panOffset + deltaPan, clampedScale)
                             },
                             onDoubleTapToggle = {
-                                val targetScale = if (zoomScale > 1.2f) 1f else 1.9f
-                                zoomScale = targetScale
-                                if (targetScale <= 1.02f) panOffset = Offset.Zero
+                                if (!isZoomLocked) {
+                                    val targetScale = if (zoomScale > 1.2f) 1f else 1.9f
+                                    zoomScale = targetScale
+                                    if (targetScale <= 1.02f) {
+                                        isZoomLocked = false
+                                        panOffset = Offset.Zero
+                                    }
+                                }
                             },
                             onSingleTap = {
                                 if (isFullScreen) showFullScreenOverlay = !showFullScreenOverlay
@@ -533,18 +584,52 @@ fun QuranReaderScreen(
                             onSwipeNextPage = {
                                 if (pageIndex < pageCount - 1) {
                                     pageIndex += 1
-                                    zoomScale = 1f
+                                    if (!isZoomLocked) zoomScale = 1f
                                     panOffset = Offset.Zero
                                 }
                             },
                             onSwipePrevPage = {
                                 if (pageIndex > 0) {
                                     pageIndex -= 1
-                                    zoomScale = 1f
+                                    if (!isZoomLocked) zoomScale = 1f
                                     panOffset = Offset.Zero
                                 }
                             }
                         )
+
+                        if (zoomScale > 1.04f) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (isZoomLocked) Color(0xE614533D) else Color(0xCC1B2420),
+                                contentColor = Color.White,
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable(onClick = toggleZoomLock)
+                                    .testTag("quran_lock_zoom_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isZoomLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                        contentDescription = "تثبيت التكبير",
+                                        tint = if (isZoomLocked) Color(0xFFFFD36A) else Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = if (isZoomLocked) "مثبّت (${(zoomScale * 100).toInt()}%) • اسحب يمينًا للتالية"
+                                        else "تثبيت التكبير (${(zoomScale * 100).toInt()}%)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -658,6 +743,18 @@ fun QuranReaderScreen(
                         ) {
                             Icon(Icons.Default.ZoomIn, contentDescription = "تكبير")
                         }
+                        if (!isTextMode && zoomScale > 1.04f) {
+                            IconButton(
+                                onClick = toggleZoomLock,
+                                modifier = Modifier.testTag("quran_lock_zoom_fullscreen_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isZoomLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                    contentDescription = if (isZoomLocked) "إلغاء تثبيت التكبير" else "تثبيت التكبير",
+                                    tint = if (isZoomLocked) Color(0xFFFFD36A) else Color.White
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = goNextPage,
                             enabled = if (isTextMode && activeSurahNumber > 0) activeSurahNumber < 114 else pageIndex < pageCount - 1
@@ -702,7 +799,7 @@ fun QuranReaderScreen(
                         val entered = pageInput.toIntOrNull()
                         if (entered != null && entered in 1..pageCount) {
                             pageIndex = entered - 1
-                            zoomScale = 1f
+                            if (!isZoomLocked) zoomScale = 1f
                             panOffset = Offset.Zero
                             if (isTextMode) activeSurahNumber = 0
                         }
@@ -726,6 +823,7 @@ private fun ZoomableMushafPdfCanvas(
     pageCount: Int,
     zoomScale: Float,
     panOffset: Offset,
+    isZoomLocked: Boolean,
     colorFilter: ColorFilter?,
     onViewportChanged: (IntSize) -> Unit,
     onTransform: (Float, Offset) -> Unit,
@@ -738,6 +836,7 @@ private fun ZoomableMushafPdfCanvas(
     val currentScale by rememberUpdatedState(zoomScale)
     val currentPageIndex by rememberUpdatedState(pageIndex)
     val currentPageCount by rememberUpdatedState(pageCount)
+    val currentZoomLocked by rememberUpdatedState(isZoomLocked)
 
     Box(
         modifier = Modifier
@@ -754,37 +853,48 @@ private fun ZoomableMushafPdfCanvas(
                     awaitFirstDown(requireUnconsumed = false)
                     var didPinch = false
                     var dragX = 0f
+                    var dragY = 0f
                     do {
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
                         if (pressedCount >= 2) {
                             didPinch = true
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            if (zoomChange != 1f || panChange != Offset.Zero) {
-                                onTransform(currentScale * zoomChange, panChange)
+                            if (!currentZoomLocked) {
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                if (zoomChange != 1f || panChange != Offset.Zero) {
+                                    onTransform(currentScale * zoomChange, panChange)
+                                }
                             }
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         } else if (pressedCount == 1 && !didPinch) {
                             val pan = event.calculatePan()
-                            if (currentScale > 1.04f) {
+                            if (currentScale > 1.04f && !currentZoomLocked) {
                                 if (pan != Offset.Zero) {
                                     onTransform(currentScale, pan)
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
                             } else {
                                 dragX += pan.x
-                                if (abs(dragX) > touchSlop) {
+                                dragY += pan.y
+                                if (currentScale > 1.04f && currentZoomLocked &&
+                                    abs(dragY) > abs(dragX) && abs(pan.y) > 0f
+                                ) {
+                                    onTransform(currentScale, Offset(0f, pan.y))
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                } else if (abs(dragX) > touchSlop) {
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
                             }
                         }
                     } while (event.changes.any { it.pressed })
 
-                    if (!didPinch && currentScale <= 1.04f) {
-                        if (dragX < -55f && currentPageIndex < currentPageCount - 1) {
+                    val swipeAllowed = !didPinch && (currentScale <= 1.04f || currentZoomLocked)
+                    if (swipeAllowed && abs(dragX) > 55f && abs(dragX) >= abs(dragY) * 0.85f) {
+                        // السحب للجهة اليمنى (dragX > 0) ينتقل للصفحة التالية، وللجهة اليسار (dragX < 0) يرجع للسابقة
+                        if (dragX > 55f && currentPageIndex < currentPageCount - 1) {
                             onSwipeNextPage()
-                        } else if (dragX > 55f && currentPageIndex > 0) {
+                        } else if (dragX < -55f && currentPageIndex > 0) {
                             onSwipePrevPage()
                         }
                     }

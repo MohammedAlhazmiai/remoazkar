@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +21,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.HijriCalendar
 import com.example.data.TtsManager
+import com.example.widget.HijriWidgetProvider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,6 +150,84 @@ fun HijriScreen(onBackClick: () -> Unit) {
                                 if (TtsManager.isSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
                                 contentDescription = "اسمع التاريخ"
                             )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Widgets,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "أداة التاريخ الهجري للشاشة الرئيسية",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        }
+                        Text(
+                            "أضف التاريخ الهجري والمناسبات الإسلامية والصلاة القادمة إلى شاشة هاتفك الرئيسية من التطبيقات المصغّرة (Widgets).",
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Button(
+                            onClick = {
+                                val manager = AppWidgetManager.getInstance(context)
+                                val provider = ComponentName(context, HijriWidgetProvider::class.java)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
+                                    val callbackIntent = Intent(context, HijriWidgetProvider::class.java).apply {
+                                        action = HijriWidgetProvider.ACTION_REFRESH
+                                    }
+                                    val successCallback = PendingIntent.getBroadcast(
+                                        context,
+                                        6409,
+                                        callbackIntent,
+                                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                    )
+                                    val requested = manager.requestPinAppWidget(provider, null, successCallback)
+                                    if (!requested) {
+                                        statusMessage = "لإضافة الويدجت: اضغط مطولًا على الشاشة الرئيسية ← التطبيقات المصغّرة (Widgets) ← التاريخ الهجري."
+                                        isError = false
+                                    } else {
+                                        statusMessage = "تم إرسال طلب إضافة ويدجت التاريخ الهجري للشاشة الرئيسية."
+                                        isError = false
+                                    }
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "اضغط مطولًا على مساحة فارغة بالشاشة الرئيسية ← التطبيقات المصغّرة ← زاد المسلم",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    statusMessage = "لإضافة الويدجت: اضغط مطولًا على الشاشة الرئيسية ← التطبيقات المصغّرة (Widgets) ← التاريخ الهجري والمناسبات."
+                                    isError = false
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("pin_hijri_widget_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("إضافة التاريخ الهجري للشاشة الرئيسية", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

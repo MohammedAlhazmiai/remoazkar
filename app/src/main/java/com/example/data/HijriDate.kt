@@ -55,6 +55,7 @@ object HijriCalendar {
             .edit()
             .putInt(KEY_OFFSET_DAYS, safeDays)
             .apply()
+        runCatching { com.example.widget.HijriWidgetProvider.refreshAll(context) }
     }
 
     fun fromGregorian(year: Int, month: Int, day: Int): HijriDate {

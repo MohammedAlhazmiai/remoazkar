@@ -43,7 +43,11 @@ data class PreferencesSnapshot(
     /** لون خلفية الصفحات بصيغة ARGB، و0 يعني اللون الافتراضي. */
     val pageColor: Long = 0L,
     /** لون الخطوط بصيغة ARGB، و0 يعني اللون الافتراضي. */
-    val fontColor: Long = 0L
+    val fontColor: Long = 0L,
+    val khushooMinutes: Int = 0,
+    val khushooSessions: Int = 0,
+    val hifzBestScore: Int = 0,
+    val hifzSessions: Int = 0
 )
 
 data class TasbeehState(
@@ -150,6 +154,12 @@ class PreferencesManager(private val context: Context) {
         val QURAN_TEXT_FONT_SP_KEY = floatPreferencesKey("quran_text_font_sp")
         val QURAN_BOOKMARKS_KEY = stringSetPreferencesKey("quran_bookmarks")
 
+        // --- خلوة السكينة ومختبر الحفظ ---
+        val KHUSHOO_MINUTES_KEY = intPreferencesKey("khushoo_minutes")
+        val KHUSHOO_SESSIONS_KEY = intPreferencesKey("khushoo_sessions")
+        val HIFZ_BEST_SCORE_KEY = intPreferencesKey("hifz_best_score")
+        val HIFZ_SESSIONS_KEY = intPreferencesKey("hifz_sessions")
+
         /** ملف SharedPreferences مرآة للقراءة المتزامنة من مستقبِل الإشعارات. */
         private const val MIRROR_FILE = "rim_mirror"
         private const val MIRROR_NOTIFICATION_SOUND = "notification_sound"
@@ -227,7 +237,11 @@ class PreferencesManager(private val context: Context) {
             khatmahPagesDone = preferences[KHATMAH_PAGES_DONE_KEY] ?: 0,
             khatmahActive = preferences[KHATMAH_ACTIVE_KEY] ?: false,
             pageColor = preferences[PAGE_COLOR_KEY] ?: 0L,
-            fontColor = preferences[FONT_COLOR_KEY] ?: 0L
+            fontColor = preferences[FONT_COLOR_KEY] ?: 0L,
+            khushooMinutes = preferences[KHUSHOO_MINUTES_KEY] ?: 0,
+            khushooSessions = preferences[KHUSHOO_SESSIONS_KEY] ?: 0,
+            hifzBestScore = preferences[HIFZ_BEST_SCORE_KEY] ?: 0,
+            hifzSessions = preferences[HIFZ_SESSIONS_KEY] ?: 0
         )
     }
 
@@ -499,6 +513,26 @@ class PreferencesManager(private val context: Context) {
                 current - existingSamePage
             } else {
                 current + entry
+            }
+        }
+    }
+
+    suspend fun recordKhushooSession(minutes: Int) {
+        val safeMinutes = minutes.coerceAtLeast(1)
+        context.dataStore.edit { preferences ->
+            preferences[KHUSHOO_MINUTES_KEY] = (preferences[KHUSHOO_MINUTES_KEY] ?: 0) + safeMinutes
+            preferences[KHUSHOO_SESSIONS_KEY] = (preferences[KHUSHOO_SESSIONS_KEY] ?: 0) + 1
+        }
+    }
+
+    suspend fun recordHifzAttempt(correct: Int, total: Int) {
+        if (total <= 0) return
+        val percent = ((correct * 100f) / total).toInt().coerceIn(0, 100)
+        context.dataStore.edit { preferences ->
+            preferences[HIFZ_SESSIONS_KEY] = (preferences[HIFZ_SESSIONS_KEY] ?: 0) + 1
+            val prevBest = preferences[HIFZ_BEST_SCORE_KEY] ?: 0
+            if (percent > prevBest) {
+                preferences[HIFZ_BEST_SCORE_KEY] = percent
             }
         }
     }

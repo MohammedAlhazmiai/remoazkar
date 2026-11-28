@@ -79,8 +79,10 @@ import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HijriScreen
 import com.example.ui.screens.HisnChapterScreen
 import com.example.ui.screens.HisnScreen
+import com.example.ui.screens.HifzTesterScreen
 import com.example.ui.screens.IslamicAiScreen
 import com.example.ui.screens.KhatmahScreen
+import com.example.ui.screens.KhushooSanctuaryScreen
 import com.example.ui.screens.NamesOfAllahScreen
 import com.example.ui.screens.ProphetDuasScreen
 import com.example.ui.screens.HomeScreen
@@ -316,8 +318,13 @@ class MainActivity : ComponentActivity() {
         handleShortcutIntent(intent)
     }
 
-    /** يوجّه المستخدم حسب الاختصار الذي ضغط عليه من شاشة المشغّل. */
+    /** يوجّه المستخدم حسب الاختصار الذي ضغط عليه من شاشة المشغّل أو الويدجت. */
     private fun handleShortcutIntent(intent: android.content.Intent?) {
+        val widgetRoute = intent?.getStringExtra(com.example.widget.HijriWidgetProvider.EXTRA_OPEN_ROUTE)
+        if (!widgetRoute.isNullOrBlank()) {
+            pendingRoute = widgetRoute
+            return
+        }
         when (intent?.action) {
             ACTION_SHORTCUT_AGE -> pendingRoute = "age_calculator"
             ACTION_SHORTCUT_AUDIO -> pendingRoute = "audio_azkar"
@@ -499,6 +506,8 @@ private fun AppRoot(
                         onPrayerTimesClick = { navController.navigate("prayer_times") },
                         onQiblaClick = { navController.navigate("qibla") },
                         onIslamicAiClick = { navController.navigate("islamic_ai_assistant") },
+                        onKhushooClick = { navController.navigate("khushoo") },
+                        onHifzTesterClick = { navController.navigate("hifz_tester") },
                         onResumeQuranClick = { surah, page -> navController.navigate("quran_reader/$surah/$page") },
                         khatmahPagesDone = khatmahPagesDone,
                         khatmahActive = khatmahActive,
@@ -518,6 +527,14 @@ private fun AppRoot(
                             }
                         }
                     )
+                }
+
+                composable("khushoo") {
+                    KhushooSanctuaryScreen(onBackClick = { navController.popBackStack() })
+                }
+
+                composable("hifz_tester") {
+                    HifzTesterScreen(onBackClick = { navController.popBackStack() })
                 }
 
                 composable("age_calculator") {

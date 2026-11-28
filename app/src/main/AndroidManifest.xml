@@ -19,10 +19,12 @@
     <!-- المنبّهات الدقيقة للتذكيرات في وقت محدد -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
-    <!-- إبقاء المعالج مستيقظًا أثناء تشغيل التنبيه -->
+    <!-- إبقاء المعالج مستيقظًا أثناء تشغيل التنبيه وعرض صورة الصلاة في قفل الشاشة -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- المسبحة العائمة فوق شاشة الهاتف -->
@@ -85,6 +87,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
@@ -132,6 +135,33 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="floating_tasbeeh" />
         </service>
+
+        <!-- شاشة قفل الصلاة الكاملة عند دخول كل وقت صلاة -->
+        <activity
+            android:name=".ui.screens.PrayerLockScreenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true"
+            android:theme="@style/Theme.MyApplication"
+            android:turnScreenOn="true" />
+
+        <!-- التطبيق المصغّر للتاريخ الهجري على شاشة الهاتف الرئيسية -->
+        <receiver
+            android:name=".widget.HijriWidgetProvider"
+            android:exported="true"
+            android:label="@string/hijri_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.aistudio.zadulmuslim.ACTION_REFRESH_HIJRI_WIDGET" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hijri_widget_info" />
+        </receiver>
 
         <!-- مزود ملفات آمن لمشاركة الردود والنصوص الطويلة عبر البلوتوث -->
         <provider

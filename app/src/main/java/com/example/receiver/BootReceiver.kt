@@ -26,6 +26,7 @@ class BootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_MY_PACKAGE_REPLACED ||
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED ||
+            action == Intent.ACTION_DATE_CHANGED ||
             action == "android.intent.action.QUICKBOOT_POWERON" ||
             action == "com.htc.intent.action.QUICKBOOT_POWERON"
         ) {
@@ -34,6 +35,7 @@ class BootReceiver : BroadcastReceiver() {
             PrayerAlarmScheduler.scheduleAll(context)
             AthkarReminderScheduler.syncFromMirror(context)
             HumanAzkarScheduler.rescheduleIfEnabled(context, forceNew = true)
+            runCatching { com.example.widget.HijriWidgetProvider.refreshAll(context) }
             // إعادة إظهار المسبحة العائمة إن كان المستخدم قد فعّلها قبل إعادة التشغيل.
             if (FloatingTasbeehService.isEnabled(context) && FloatingTasbeehService.canDrawOverlays(context)) {
                 runCatching {

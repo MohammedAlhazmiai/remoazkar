@@ -41,9 +41,11 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             title = title,
             body = body,
             playAdhanStart = true,
-            pendingResult = pendingResult
+            pendingResult = pendingResult,
+            prayerType = type
         )
 
+        runCatching { com.example.widget.HijriWidgetProvider.refreshAll(appContext) }
         PrayerAlarmScheduler.scheduleAll(appContext)
     }
 }

@@ -2,8 +2,10 @@ package com.example.data
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
@@ -12,11 +14,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.DrawableRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.example.R
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -87,6 +93,13 @@ object PrayerStore {
     private const val KEY_MANUAL_TIME_PREFIX = "manual_time_"
     private const val KEY_OFFSET_PREFIX = "offset_min_"
     private const val KEY_LAST_GPS_MILLIS = "last_gps_millis"
+    private const val KEY_PRAYER_BG_ENABLED = "prayer_bg_enabled"
+    private const val KEY_PRAYER_LOCK_SCREEN_ENABLED = "prayer_lock_screen_enabled"
+    private const val KEY_PRAYER_SYSTEM_LOCK_WALLPAPER = "prayer_system_lock_wallpaper"
+    private const val KEY_ACTIVE_PRAYER_ID = "active_prayer_id"
+    private const val KEY_ACTIVE_PRAYER_TIME = "active_prayer_time"
+    private const val KEY_RAWATIB_DATE = "rawatib_date"
+    private const val KEY_RAWATIB_SET = "rawatib_set"
 
     // الإحداثيات الافتراضية (صنعاء، اليمن) إلى أن يحدّث المستخدم موقعه أو يختار مدينة
     const val DEFAULT_LAT = 15.3694
@@ -156,6 +169,15 @@ object PrayerStore {
     fun isPrayerEnabled(context: Context, type: PrayerType): Boolean =
         prefs(context).getBoolean(KEY_PRAYER_ENABLED_PREFIX + type.id, true)
 
+    fun isPrayerBackgroundEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PRAYER_BG_ENABLED, true)
+
+    fun isPrayerLockScreenEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PRAYER_LOCK_SCREEN_ENABLED, true)
+
+    fun isAutoSystemLockWallpaperEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PRAYER_SYSTEM_LOCK_WALLPAPER, true)
+
     fun manualTime(context: Context, type: PrayerType): Pair<Int, Int>? {
         val raw = prefs(context).getString(KEY_MANUAL_TIME_PREFIX + type.id, null) ?: return null
         val parts = raw.split(":")
@@ -168,6 +190,110 @@ object PrayerStore {
 
     fun offsetMinutes(context: Context, type: PrayerType): Int =
         prefs(context).getInt(KEY_OFFSET_PREFIX + type.id, 0).coerceIn(-60, 60)
+
+    fun setPrayerBackgroundEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PRAYER_BG_ENABLED, enabled).apply()
+        revision++
+        AppBackgroundStore.notifyRevisionChanged()
+    }
+
+    fun setPrayerLockScreenEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PRAYER_LOCK_SCREEN_ENABLED, enabled).apply()
+        revision++
+    }
+
+    fun setAutoSystemLockWallpaperEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PRAYER_SYSTEM_LOCK_WALLPAPER, enabled).apply()
+        revision++
+    }
+
+    fun recordPrayerEntered(context: Context, type: PrayerType, nowMillis: Long = System.currentTimeMillis()) {
+        prefs(context).edit()
+            .putString(KEY_ACTIVE_PRAYER_ID, type.id)
+            .putLong(KEY_ACTIVE_PRAYER_TIME, nowMillis)
+            .apply()
+        revision++
+        AppBackgroundStore.notifyRevisionChanged()
+    }
+
+    @DrawableRes
+    fun drawableForPrayer(type: PrayerType): Int = when (type) {
+        PrayerType.FAJR -> R.drawable.img_prayer_fajr
+        PrayerType.DHUHR -> R.drawable.img_prayer_dhuhr
+        PrayerType.ASR -> R.drawable.img_prayer_asr
+        PrayerType.MAGHRIB -> R.drawable.img_prayer_maghrib
+        PrayerType.ISHA -> R.drawable.img_prayer_isha
+    }
+
+    fun currentActivePrayer(context: Context, nowMillis: Long = System.currentTimeMillis()): PrayerType {
+        val sp = prefs(context)
+        val recordedId = sp.getString(KEY_ACTIVE_PRAYER_ID, null)
+        val recordedTime = sp.getLong(KEY_ACTIVE_PRAYER_TIME, 0L)
+        if (recordedId != null && nowMillis - recordedTime in 0L..(45 * 60_000L)) {
+            PrayerType.entries.firstOrNull { it.id == recordedId }?.let { return it }
+        }
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val currentMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val (_, prayers) = resolveDayPrayers(context, cal)
+        val passed = prayers.lastOrNull { (it.hour * 60 + it.minute) <= currentMinutes }
+        return passed?.type ?: PrayerType.ISHA
+    }
+
+    fun applySystemLockWallpaper(context: Context, type: PrayerType): Boolean {
+        return runCatching {
+            val appContext = context.applicationContext
+            val wm = WallpaperManager.getInstance(appContext)
+            val bitmap = BitmapFactory.decodeResource(appContext.resources, drawableForPrayer(type))
+                ?: return false
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_LOCK)
+                } else {
+                    wm.setBitmap(bitmap)
+                }
+                true
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }.getOrDefault(false)
+    }
+
+    data class SunnahRawatibItem(
+        val id: String,
+        val prayer: PrayerType,
+        val title: String,
+        val rakaat: Int
+    )
+
+    val sunnahRawatibList: List<SunnahRawatibItem> = listOf(
+        SunnahRawatibItem("fajr_before", PrayerType.FAJR, "سنة الفجر القبلية", 2),
+        SunnahRawatibItem("dhuhr_before", PrayerType.DHUHR, "سنة الظهر القبلية", 4),
+        SunnahRawatibItem("dhuhr_after", PrayerType.DHUHR, "سنة الظهر البعدية", 2),
+        SunnahRawatibItem("maghrib_after", PrayerType.MAGHRIB, "سنة المغرب البعدية", 2),
+        SunnahRawatibItem("isha_after", PrayerType.ISHA, "سنة العشاء البعدية", 2)
+    )
+
+    private fun todayDateKey(): String =
+        SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+
+    fun completedRawatibIds(context: Context): Set<String> {
+        val sp = prefs(context)
+        val today = todayDateKey()
+        val savedDate = sp.getString(KEY_RAWATIB_DATE, null)
+        if (savedDate != today) return emptySet()
+        return sp.getStringSet(KEY_RAWATIB_SET, emptySet()) ?: emptySet()
+    }
+
+    fun toggleRawatib(context: Context, itemId: String) {
+        val today = todayDateKey()
+        val next = completedRawatibIds(context).toMutableSet()
+        if (!next.add(itemId)) next.remove(itemId)
+        prefs(context).edit()
+            .putString(KEY_RAWATIB_DATE, today)
+            .putStringSet(KEY_RAWATIB_SET, next)
+            .apply()
+        revision++
+    }
 
     fun setLocation(
         context: Context,

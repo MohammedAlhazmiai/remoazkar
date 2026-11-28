@@ -6,4 +6,6 @@
     <string name="shortcut_tasbeeh_long">افتح المسبحة فوق شاشة الهاتف</string>
     <string name="shortcut_audio_short">الأذكار الصوتية</string>
     <string name="shortcut_audio_long">تشغيل الأذكار الصوتية البشرية</string>
+    <string name="hijri_widget_name">التاريخ الهجري والمناسبات</string>
+    <string name="hijri_widget_description">يعرض التاريخ الهجري اليومي والصلاة القادمة والمناسبة الإسلامية على شاشة الهاتف الرئيسية</string>
 </resources>
