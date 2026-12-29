@@ -63,9 +63,19 @@ object HumanAzkarScheduler {
             prefs(context).edit()
                 .putBoolean(KEY_ENABLED, false)
                 .remove(KEY_NEXT_TRIGGER_AT)
-                .apply()
+                .commit()
             cancel(context)
-            context.stopService(Intent(context, AudioAzkarPlaybackService::class.java))
+            AudioAzkarPlaybackService.forceStopHumanState(context)
+            runCatching {
+                context.startService(
+                    Intent(context, AudioAzkarPlaybackService::class.java).apply {
+                        action = AudioAzkarPlaybackService.ACTION_STOP
+                    }
+                )
+            }
+            runCatching {
+                context.stopService(Intent(context, AudioAzkarPlaybackService::class.java))
+            }
             return true
         }
 

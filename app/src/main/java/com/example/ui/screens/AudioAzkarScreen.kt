@@ -204,11 +204,11 @@ private fun HumanRecordingsContent() {
         if (shouldEnable && !applied) {
             Toast.makeText(context, "تعذّر تفعيل الجدولة. تحقق من صلاحية المنبهات الدقيقة.", Toast.LENGTH_LONG).show()
         } else if (shouldEnable && applied) {
-            val firstRes = HumanAzkarScheduler.takeNextTrackResource(context)
-            val firstTrack = HumanAzkarAudioCatalog.trackByResourceName(firstRes)
-            if (firstTrack != null) {
-                startHumanRecording(context, firstTrack.resourceName, firstTrack.title)
-            }
+            Toast.makeText(
+                context,
+                "تم تفعيل التشغيل الدوري كل ${intervalLabel(intervalMinutes)}",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -519,11 +519,22 @@ private fun startHumanRecording(context: Context, resourceName: String, title: S
     val intent = Intent(context, AudioAzkarPlaybackService::class.java).apply {
         putExtra(AudioAzkarPlaybackService.EXTRA_TITLE, title)
         putExtra(AudioAzkarPlaybackService.EXTRA_AUDIO_RESOURCE_NAME, resourceName)
+        putExtra(AudioAzkarPlaybackService.EXTRA_MANUAL_PLAY, true)
     }
     runCatching { ContextCompat.startForegroundService(context, intent) }
         .onFailure { Toast.makeText(context, "تعذّر تشغيل التسجيل: ${it.localizedMessage}", Toast.LENGTH_LONG).show() }
 }
 
 private fun stopBackgroundPlayback(context: Context) {
-    context.stopService(Intent(context, AudioAzkarPlaybackService::class.java))
+    AudioAzkarPlaybackService.forceStopHumanState(context)
+    runCatching {
+        context.startService(
+            Intent(context, AudioAzkarPlaybackService::class.java).apply {
+                action = AudioAzkarPlaybackService.ACTION_STOP
+            }
+        )
+    }
+    runCatching {
+        context.stopService(Intent(context, AudioAzkarPlaybackService::class.java))
+    }
 }

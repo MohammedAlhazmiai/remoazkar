@@ -34,6 +34,7 @@ class HumanAzkarAlarmReceiver : BroadcastReceiver() {
             val playbackIntent = Intent(appContext, AudioAzkarPlaybackService::class.java).apply {
                 putExtra(AudioAzkarPlaybackService.EXTRA_TITLE, trackTitle)
                 putExtra(AudioAzkarPlaybackService.EXTRA_AUDIO_RESOURCE_NAME, resourceName)
+                putExtra(AudioAzkarPlaybackService.EXTRA_MANUAL_PLAY, false)
             }
             ContextCompat.startForegroundService(appContext, playbackIntent)
             serviceStarted = true
@@ -78,6 +79,7 @@ class HumanAzkarAlarmReceiver : BroadcastReceiver() {
             val doneLatch = CountDownLatch(1)
             var player: MediaPlayer? = null
             try {
+                if (!HumanAzkarScheduler.isEnabled(appContext)) return@thread
                 runCatching {
                     NotificationHelper.showHumanAzkarTextBanner(appContext)
                 }
@@ -99,20 +101,23 @@ class HumanAzkarAlarmReceiver : BroadcastReceiver() {
                         setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                     }
                     prepare()
+                    if (!HumanAzkarScheduler.isEnabled(appContext)) return@thread
                     start()
                 }
                 player = mp
                 doneLatch.await(11, TimeUnit.SECONDS)
             } catch (e: Exception) {
                 Log.e(TAG, "Direct receiver fallback failed for $resourceName", e)
-                runCatching {
-                    NotificationHelper.showHumanAzkarFallback(
-                        context = appContext,
-                        id = FALLBACK_NOTIF_ID,
-                        title = "حان وقت الذكر: $trackTitle",
-                        body = "تشغيل التسجيل البشري عبر الإشعار.",
-                        resourceName = resourceName
-                    )
+                if (HumanAzkarScheduler.isEnabled(appContext)) {
+                    runCatching {
+                        NotificationHelper.showHumanAzkarFallback(
+                            context = appContext,
+                            id = FALLBACK_NOTIF_ID,
+                            title = "حان وقت الذكر: $trackTitle",
+                            body = "تشغيل التسجيل البشري عبر الإشعار.",
+                            resourceName = resourceName
+                        )
+                    }
                 }
             } finally {
                 runCatching {

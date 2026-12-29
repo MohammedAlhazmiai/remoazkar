@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
@@ -80,11 +81,11 @@ fun HisnChapterScreen(
     // عدّ نقرة واحدة على بطاقة الذكر، مع الاهتزاز عند إتمام العدد.
     fun increment(index: Int, target: Int) {
         val current = counters[index] ?: 0
-        if (current + 1 >= target) {
-            counters[index] = 0
+        if (current >= target) return
+        val next = (current + 1).coerceAtMost(target)
+        counters[index] = next
+        if (next == target) {
             VibrationHelper.completed(context)
-        } else {
-            counters[index] = current + 1
         }
     }
 
@@ -158,12 +159,20 @@ fun HisnChapterScreen(
                 val count = counters[index] ?: 0
                 val target = repeatOverrides[index]
                     ?: AzkarRepeatStore.effective(context, chapter.id, index, item.repeat)
+                val isCompleted = count >= target
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { increment(index, target) },
-                    shape = RoundedCornerShape(18.dp)
+                    shape = RoundedCornerShape(18.dp),
+                    colors = if (isCompleted) {
+                        CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                        )
+                    } else {
+                        CardDefaults.cardColors()
+                    }
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
@@ -204,7 +213,26 @@ fun HisnChapterScreen(
                             Spacer(Modifier.weight(1f))
                             AssistChip(
                                 onClick = { increment(index, target) },
-                                label = { Text("$count / $target") }
+                                leadingIcon = if (isCompleted) {
+                                    {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                } else null,
+                                label = {
+                                    Text(if (isCompleted) "تم إكمال العدد ($count / $target)" else "$count / $target")
+                                },
+                                colors = if (isCompleted) {
+                                    AssistChipDefaults.assistChipColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                                    )
+                                } else {
+                                    AssistChipDefaults.assistChipColors()
+                                }
                             )
                             Spacer(Modifier.width(4.dp))
                             IconButton(onClick = { editingIndex = index }) {

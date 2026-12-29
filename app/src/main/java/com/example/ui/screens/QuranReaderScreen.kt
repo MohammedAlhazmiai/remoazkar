@@ -166,11 +166,16 @@ fun QuranReaderScreen(
         renderer?.let { opened ->
             pageCount = opened.pageCount
             if (activeSurahNumber > 0 && pageNumber <= 0) {
-                val standardStart = runCatching {
-                    QuranRepository.surah(activeSurahNumber)?.pageStart ?: 1
-                }.getOrDefault(1)
-                pageIndex = (((standardStart - 1).toDouble() * (pageCount - 1).coerceAtLeast(0)) / 603.0)
-                    .toInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                pageIndex = if (pageCount == 569 && activeSurahNumber in 1..114) {
+                    (MUSHAF_569_SURAH_START_PAGES[activeSurahNumber - 1] - 1)
+                        .coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                } else {
+                    val standardStart = runCatching {
+                        QuranRepository.surah(activeSurahNumber)?.pageStart ?: 1
+                    }.getOrDefault(1)
+                    (((standardStart - 1).toDouble() * (pageCount - 1).coerceAtLeast(0)) / 603.0)
+                        .toInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                }
             } else {
                 pageIndex = pageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
             }
@@ -209,7 +214,21 @@ fun QuranReaderScreen(
     }
     val approxStandardPage = remember(pageIndex, pageCount) {
         if (pageCount <= 1) 1
-        else (((pageIndex.toDouble() * 603.0) / (pageCount - 1).coerceAtLeast(1)).roundToInt() + 1)
+        else if (pageCount == 569) {
+            val pdfPage = pageIndex + 1
+            val idx = MUSHAF_569_SURAH_START_PAGES.indexOfLast { it <= pdfPage }.coerceAtLeast(0)
+            val curPdfStart = MUSHAF_569_SURAH_START_PAGES[idx]
+            val curStdStart = runCatching { QuranRepository.surah(idx + 1)?.pageStart ?: 1 }.getOrDefault(1)
+            val nextIdx = (idx + 1).takeIf { it < MUSHAF_569_SURAH_START_PAGES.size }
+            if (nextIdx != null && MUSHAF_569_SURAH_START_PAGES[nextIdx] > curPdfStart) {
+                val nextPdfStart = MUSHAF_569_SURAH_START_PAGES[nextIdx]
+                val nextStdStart = runCatching { QuranRepository.surah(nextIdx + 1)?.pageStart ?: 604 }.getOrDefault(604)
+                val fraction = (pdfPage - curPdfStart).toDouble() / (nextPdfStart - curPdfStart).toDouble()
+                (curStdStart + (nextStdStart - curStdStart) * fraction).roundToInt().coerceIn(1, 604)
+            } else {
+                curStdStart.coerceIn(1, 604)
+            }
+        } else (((pageIndex.toDouble() * 603.0) / (pageCount - 1).coerceAtLeast(1)).roundToInt() + 1)
             .coerceIn(1, 604)
     }
 
@@ -1087,12 +1106,31 @@ private fun ScalableUthmaniTextView(
     }
 }
 
+private val MUSHAF_569_SURAH_START_PAGES = intArrayOf(
+    1, 2, 45, 69, 95, 115, 136, 160, 169, 187,       // 1..10
+    199, 212, 225, 231, 237, 242, 255, 266, 277, 284,// 11..20
+    294, 302, 311, 319, 329, 335, 345, 354, 364, 371,// 21..30
+    377, 381, 383, 393, 399, 404, 410, 417, 422, 431,// 31..40
+    439, 445, 451, 457, 460, 464, 468, 472, 477, 479,// 41..50
+    482, 485, 487, 490, 493, 496, 499, 504, 507, 510,// 51..60
+    513, 515, 516, 518, 520, 522, 524, 526, 529, 531,// 61..70
+    533, 534, 537, 538, 540, 542, 544, 545, 547, 548,// 71..80
+    550, 551, 552, 553, 554, 555, 556, 556, 557, 559,// 81..90
+    559, 560, 561, 561, 562, 562, 563, 563, 564, 564,// 91..100
+    565, 565, 566, 566, 566, 567, 567, 567, 568, 568,// 101..110
+    568, 569, 569, 569                               // 111..114
+)
+
 private class BundledMushaf(context: Context) : Closeable {
-    private val file = File(context.cacheDir, "remoazkar-mushaf.pdf")
+    private val legacyFile = File(context.cacheDir, "remoazkar-mushaf.pdf")
+    private val file = File(context.cacheDir, "remoazkar-mushaf-v2.pdf")
     private val descriptor: ParcelFileDescriptor
     private val renderer: PdfRenderer
 
     init {
+        if (legacyFile.exists()) {
+            runCatching { legacyFile.delete() }
+        }
         if (!file.exists() || file.length() == 0L) {
             context.assets.open("mushaf.pdf").use { input ->
                 FileOutputStream(file).use { output -> input.copyTo(output) }

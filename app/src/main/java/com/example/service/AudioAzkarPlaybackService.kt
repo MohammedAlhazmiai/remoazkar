@@ -62,6 +62,7 @@ class AudioAzkarPlaybackService : Service() {
     private var playingHuman = false
     private var playingAdhan = false
     private var humanIndex = 0
+    private var manualHumanPlay = false
 
     private val prefs by lazy {
         applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -160,7 +161,11 @@ class AudioAzkarPlaybackService : Service() {
         // إعادة تشغيل الخدمة من النظام بعد إيقافها (intent == null): نستأنف آخر حالة محفوظة.
         if (intent == null) {
             restoreFromPrefs()
-            return START_STICKY
+            return if (isPlaying(applicationContext) && prefs.getString(KEY_MODE, MODE_HUMAN) == MODE_TEXT) {
+                START_STICKY
+            } else {
+                START_NOT_STICKY
+            }
         }
 
         pendingTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE
@@ -176,9 +181,15 @@ class AudioAzkarPlaybackService : Service() {
 
         val audioResourceName = intent.getStringExtra(EXTRA_AUDIO_RESOURCE_NAME)?.trim().orEmpty()
         if (audioResourceName.isNotBlank()) {
+            val isManual = intent.getBooleanExtra(EXTRA_MANUAL_PLAY, false)
+            if (!isManual && !HumanAzkarScheduler.isEnabled(applicationContext)) {
+                stopPlayback()
+                return START_NOT_STICKY
+            }
+            manualHumanPlay = isManual
             acquireWakeLock()
-            playHumanRecording(audioResourceName)
-            return START_STICKY
+            playHumanRecording(audioResourceName, showSeparateTextBanner = !isManual)
+            return START_NOT_STICKY
         }
 
         val text = intent.getStringExtra(EXTRA_TEXT)?.trim().orEmpty()
@@ -238,7 +249,7 @@ class AudioAzkarPlaybackService : Service() {
         )
     }
 
-    private fun playHumanRecording(resourceName: String) {
+    private fun playHumanRecording(resourceName: String, showSeparateTextBanner: Boolean = true) {
         tts?.stop()
         cancelClipWatchdog()
         releaseMediaPlayer()
@@ -248,10 +259,14 @@ class AudioAzkarPlaybackService : Service() {
         humanIndex = HumanAzkarAudioCatalog.tracks
             .indexOfFirst { it.resourceName == resourceName }
             .takeIf { it >= 0 } ?: 0
-        startHumanTrack(showSeparateTextBanner = true)
+        startHumanTrack(showSeparateTextBanner = showSeparateTextBanner)
     }
 
     private fun startHumanTrack(showSeparateTextBanner: Boolean = false) {
+        if (!manualHumanPlay && !HumanAzkarScheduler.isEnabled(applicationContext)) {
+            stopPlayback()
+            return
+        }
         val track = HumanAzkarAudioCatalog.trackAt(humanIndex)
         pendingTitle = track.title
         activeResourceName = track.resourceName
@@ -385,14 +400,16 @@ class AudioAzkarPlaybackService : Service() {
 
     private fun reportHumanPlaybackFailure(resourceName: String, message: String, error: Throwable?) {
         if (error == null) Log.e(TAG, message) else Log.e(TAG, message, error)
-        runCatching {
-            NotificationHelper.showHumanAzkarFallback(
-                context = applicationContext,
-                id = NOTIFICATION_ID + 1,
-                title = "تعذّر تشغيل التسجيل",
-                body = "فشل تشغيل ملف الذكر كمقطع صوتي؛ تحقق من إعدادات التشغيل في الخلفية.",
-                resourceName = resourceName
-            )
+        if (playingHuman && (manualHumanPlay || HumanAzkarScheduler.isEnabled(applicationContext))) {
+            runCatching {
+                NotificationHelper.showHumanAzkarFallback(
+                    context = applicationContext,
+                    id = NOTIFICATION_ID + 1,
+                    title = "تعذّر تشغيل التسجيل",
+                    body = "فشل تشغيل ملف الذكر كمقطع صوتي؛ تحقق من إعدادات التشغيل في الخلفية.",
+                    resourceName = resourceName
+                )
+            }
         }
         finishRawClip()
     }
@@ -443,6 +460,7 @@ class AudioAzkarPlaybackService : Service() {
         cancelClipWatchdog()
         playingHuman = false
         playingAdhan = false
+        manualHumanPlay = false
         activeResourceName = null
         prefs.edit().putBoolean(KEY_PLAYING, false).commit()
         releaseMediaPlayer()
@@ -652,6 +670,11 @@ class AudioAzkarPlaybackService : Service() {
             }
             if (tts == null) initializeTts() else if (ready) speakPending()
         } else {
+            if (!HumanAzkarScheduler.isEnabled(applicationContext)) {
+                stopPlayback()
+                return
+            }
+            manualHumanPlay = false
             playingHuman = true
             humanIndex = prefs.getInt(KEY_INDEX, 0)
                 .coerceIn(0, HumanAzkarAudioCatalog.tracks.lastIndex)
@@ -666,6 +689,7 @@ class AudioAzkarPlaybackService : Service() {
         cancelClipWatchdog()
         playingHuman = false
         playingAdhan = false
+        manualHumanPlay = false
         pendingText = null
         activeResourceName = null
         prefs.edit().putBoolean(KEY_PLAYING, false).commit()
@@ -710,6 +734,10 @@ class AudioAzkarPlaybackService : Service() {
 
     override fun onDestroy() {
         cancelClipWatchdog()
+        if (playingHuman) {
+            prefs.edit().putBoolean(KEY_PLAYING, false).commit()
+        }
+        manualHumanPlay = false
         activeResourceName = null
         releaseMediaPlayer()
         releaseMediaSession()
@@ -730,6 +758,7 @@ class AudioAzkarPlaybackService : Service() {
         const val EXTRA_AUDIO_RESOURCE_NAME = "com.example.extra.HUMAN_AZKAR_AUDIO_RESOURCE"
         const val EXTRA_IS_ADHAN = "com.example.extra.IS_ADHAN_START"
         const val EXTRA_SUBTITLE = "com.example.extra.ADHAN_SUBTITLE"
+        const val EXTRA_MANUAL_PLAY = "com.example.extra.MANUAL_PLAY"
         const val CHANNEL_ID = "rim_athkar_playback"
         const val NOTIFICATION_ID = 7041
         private const val TAG = "AudioAzkarPlaybackService"
@@ -752,5 +781,19 @@ class AudioAzkarPlaybackService : Service() {
         fun isPlaying(context: Context): Boolean =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_PLAYING, false)
+
+        fun forceStopHumanState(context: Context) {
+            val appContext = context.applicationContext
+            val sp = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (sp.getString(KEY_MODE, MODE_HUMAN) != MODE_TEXT) {
+                sp.edit().putBoolean(KEY_PLAYING, false).commit()
+            }
+            activeResourceName = null
+            runCatching {
+                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.cancel(NOTIFICATION_ID)
+                nm?.cancel(NOTIFICATION_ID + 1)
+            }
+        }
     }
 }

@@ -96,6 +96,7 @@ object PrayerStore {
     private const val KEY_PRAYER_BG_ENABLED = "prayer_bg_enabled"
     private const val KEY_PRAYER_LOCK_SCREEN_ENABLED = "prayer_lock_screen_enabled"
     private const val KEY_PRAYER_SYSTEM_LOCK_WALLPAPER = "prayer_system_lock_wallpaper"
+    private const val KEY_OPT_IN_DEFAULTS_V23 = "opt_in_defaults_v23"
     private const val KEY_ACTIVE_PRAYER_ID = "active_prayer_id"
     private const val KEY_ACTIVE_PRAYER_TIME = "active_prayer_time"
     private const val KEY_RAWATIB_DATE = "rawatib_date"
@@ -169,14 +170,32 @@ object PrayerStore {
     fun isPrayerEnabled(context: Context, type: PrayerType): Boolean =
         prefs(context).getBoolean(KEY_PRAYER_ENABLED_PREFIX + type.id, true)
 
-    fun isPrayerBackgroundEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_PRAYER_BG_ENABLED, true)
+    private fun ensureV23OptInDefaults(context: Context) {
+        val sp = prefs(context)
+        if (!sp.getBoolean(KEY_OPT_IN_DEFAULTS_V23, false)) {
+            sp.edit()
+                .putBoolean(KEY_PRAYER_BG_ENABLED, false)
+                .putBoolean(KEY_PRAYER_LOCK_SCREEN_ENABLED, false)
+                .putBoolean(KEY_PRAYER_SYSTEM_LOCK_WALLPAPER, false)
+                .putBoolean(KEY_OPT_IN_DEFAULTS_V23, true)
+                .apply()
+        }
+    }
 
-    fun isPrayerLockScreenEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_PRAYER_LOCK_SCREEN_ENABLED, true)
+    fun isPrayerBackgroundEnabled(context: Context): Boolean {
+        ensureV23OptInDefaults(context)
+        return prefs(context).getBoolean(KEY_PRAYER_BG_ENABLED, false)
+    }
 
-    fun isAutoSystemLockWallpaperEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_PRAYER_SYSTEM_LOCK_WALLPAPER, true)
+    fun isPrayerLockScreenEnabled(context: Context): Boolean {
+        ensureV23OptInDefaults(context)
+        return prefs(context).getBoolean(KEY_PRAYER_LOCK_SCREEN_ENABLED, false)
+    }
+
+    fun isAutoSystemLockWallpaperEnabled(context: Context): Boolean {
+        ensureV23OptInDefaults(context)
+        return prefs(context).getBoolean(KEY_PRAYER_SYSTEM_LOCK_WALLPAPER, false)
+    }
 
     fun manualTime(context: Context, type: PrayerType): Pair<Int, Int>? {
         val raw = prefs(context).getString(KEY_MANUAL_TIME_PREFIX + type.id, null) ?: return null
@@ -192,17 +211,20 @@ object PrayerStore {
         prefs(context).getInt(KEY_OFFSET_PREFIX + type.id, 0).coerceIn(-60, 60)
 
     fun setPrayerBackgroundEnabled(context: Context, enabled: Boolean) {
+        ensureV23OptInDefaults(context)
         prefs(context).edit().putBoolean(KEY_PRAYER_BG_ENABLED, enabled).apply()
         revision++
         AppBackgroundStore.notifyRevisionChanged()
     }
 
     fun setPrayerLockScreenEnabled(context: Context, enabled: Boolean) {
+        ensureV23OptInDefaults(context)
         prefs(context).edit().putBoolean(KEY_PRAYER_LOCK_SCREEN_ENABLED, enabled).apply()
         revision++
     }
 
     fun setAutoSystemLockWallpaperEnabled(context: Context, enabled: Boolean) {
+        ensureV23OptInDefaults(context)
         prefs(context).edit().putBoolean(KEY_PRAYER_SYSTEM_LOCK_WALLPAPER, enabled).apply()
         revision++
     }
@@ -455,6 +477,7 @@ object PrayerStore {
             return
         }
 
+        val twoMinutesAgo = System.currentTimeMillis() - 2 * 60 * 1000L
         val providers = listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
@@ -463,42 +486,56 @@ object PrayerStore {
         var bestLocation: Location? = null
         for (provider in providers) {
             val loc = runCatching { lm.getLastKnownLocation(provider) }.getOrNull() ?: continue
-            if (bestLocation == null || loc.time > bestLocation.time) {
+            val isBetter = when {
+                bestLocation == null -> true
+                loc.time >= twoMinutesAgo && bestLocation.time >= twoMinutesAgo ->
+                    loc.accuracy < bestLocation.accuracy
+                else -> loc.time > bestLocation.time
+            }
+            if (isBetter) {
                 bestLocation = loc
             }
         }
 
-        val twoMinutesAgo = System.currentTimeMillis() - 2 * 60 * 1000L
-        if (bestLocation != null && bestLocation.time >= twoMinutesAgo) {
+        if (bestLocation != null && bestLocation.time >= twoMinutesAgo && bestLocation.accuracy <= 500f) {
             applyDetectedLocation(appContext, bestLocation, onComplete)
             return
         }
 
-        val activeProvider = when {
-            runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
-                LocationManager.NETWORK_PROVIDER
-            runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
-                LocationManager.GPS_PROVIDER
-            else -> null
+        val enabledProviders = listOf(
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.GPS_PROVIDER
+        ).filter { provider ->
+            runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)
         }
 
-        if (activeProvider == null) {
+        if (enabledProviders.isEmpty()) {
             if (bestLocation != null) {
                 applyDetectedLocation(appContext, bestLocation, onComplete)
             } else {
-                onComplete(false, "فعّل GPS أو اختر مدينتك يدويًا")
+                onComplete(false, "فعّل GPS أو الشبكة أو اختر مدينتك يدويًا")
             }
             return
         }
 
         val handler = Handler(Looper.getMainLooper())
         var finished = false
+        var bestFresh: Location? = null
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 if (finished) return
-                finished = true
-                runCatching { lm.removeUpdates(this) }
-                applyDetectedLocation(appContext, location, onComplete)
+                val currentBest = bestFresh
+                if (currentBest == null ||
+                    location.accuracy <= currentBest.accuracy ||
+                    location.time > currentBest.time + 15_000L
+                ) {
+                    bestFresh = location
+                }
+                if (location.accuracy <= 150f) {
+                    finished = true
+                    runCatching { lm.removeUpdates(this) }
+                    applyDetectedLocation(appContext, location, onComplete)
+                }
             }
 
             @Deprecated("Deprecated in Android API")
@@ -507,25 +544,35 @@ object PrayerStore {
             override fun onProviderDisabled(provider: String) {}
         }
 
-        try {
-            lm.requestLocationUpdates(activeProvider, 0L, 0f, listener, Looper.getMainLooper())
-            handler.postDelayed({
-                if (finished) return@postDelayed
-                finished = true
-                runCatching { lm.removeUpdates(listener) }
-                if (bestLocation != null) {
-                    applyDetectedLocation(appContext, bestLocation, onComplete)
-                } else {
-                    onComplete(false, "تعذّر التقاط إشارة GPS حاليًا؛ يمكنك اختيار مدينتك يدويًا")
-                }
-            }, 6500L)
-        } catch (_: Exception) {
+        var registeredCount = 0
+        for (provider in enabledProviders) {
+            val registered = runCatching {
+                lm.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+                true
+            }.getOrDefault(false)
+            if (registered) registeredCount++
+        }
+
+        if (registeredCount == 0) {
             if (bestLocation != null) {
                 applyDetectedLocation(appContext, bestLocation, onComplete)
             } else {
                 onComplete(false, "تعذّر تحديث الموقع؛ يمكنك اختيار المدينة يدويًا")
             }
+            return
         }
+
+        handler.postDelayed({
+            if (finished) return@postDelayed
+            finished = true
+            runCatching { lm.removeUpdates(listener) }
+            val chosen = bestFresh ?: bestLocation
+            if (chosen != null) {
+                applyDetectedLocation(appContext, chosen, onComplete)
+            } else {
+                onComplete(false, "تعذّر التقاط إشارة الموقع حاليًا؛ يمكنك اختيار مدينتك يدويًا")
+            }
+        }, 6500L)
     }
 
     private fun applyDetectedLocation(

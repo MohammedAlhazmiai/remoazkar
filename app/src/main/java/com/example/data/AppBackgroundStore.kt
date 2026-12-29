@@ -58,6 +58,9 @@ object AppBackgroundStore {
         BuiltInIslamicBackground("sanctuary", "الروضة الهادئة", R.drawable.home_background)
     )
 
+    private val homeIslamicBackgrounds: List<BuiltInIslamicBackground> =
+        builtInBackgrounds.filterNot { it.id.startsWith("prayer_") }
+
     /**
      * كل صفحات التطبيق التي يمكن تغيير خلفيتها. الترتيب هو ترتيب ظهورها في قائمة الاختيار.
      */
@@ -121,8 +124,8 @@ object AppBackgroundStore {
         if (season != null && season.drawables.isNotEmpty()) {
             return season.drawables[currentSeasonalIndex.mod(season.drawables.size)]
         }
-        return builtInBackgrounds.getOrElse(currentHomeBgIndex.mod(builtInBackgrounds.size)) {
-            builtInBackgrounds.first()
+        return homeIslamicBackgrounds.getOrElse(currentHomeBgIndex.mod(homeIslamicBackgrounds.size)) {
+            homeIslamicBackgrounds.first()
         }.drawableRes
     }
 
@@ -137,7 +140,7 @@ object AppBackgroundStore {
             val sCandidates = (0 until sCount).filter { it != currentSeasonalIndex.mod(sCount) }
             currentSeasonalIndex = sCandidates[Random.nextInt(sCandidates.size)]
         }
-        val count = builtInBackgrounds.size
+        val count = homeIslamicBackgrounds.size
         if (count <= 1) return
         val candidates = (0 until count).filter { it != currentHomeBgIndex }
         currentHomeBgIndex = candidates[Random.nextInt(candidates.size)]
