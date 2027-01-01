@@ -106,3 +106,55 @@ jobs:
               --generate-notes \
               --verify-tag
           fi
+
+      - name: Update permanent direct CDN link on gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          APK_PATH: ${{ runner.temp }}/release-assets/${{ steps.version.outputs.apk_name }}
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PAGES_WORK="${{ runner.temp }}/gh-pages-deploy"
+          rm -rf "$PAGES_WORK"
+          mkdir -p "$PAGES_WORK"
+          cp "$APK_PATH" "$PAGES_WORK/zad-almuslim.apk"
+          cp "$APK_PATH" "$PAGES_WORK/$APK_NAME"
+          touch "$PAGES_WORK/.nojekyll"
+          SIZE_MB="$(python3 -c "import os; print(f'{os.path.getsize(\"$APK_PATH\") / (1024*1024):.1f}')")"
+          cat > "$PAGES_WORK/index.html" <<HTML
+          <!doctype html>
+          <html lang="ar" dir="rtl">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width,initial-scale=1" />
+            <title>تحميل تطبيق زاد المسلم — رابط مباشر دائم</title>
+            <style>
+              body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0e2e24;color:#f5f7f6;margin:0;padding:24px;display:flex;min-height:100vh;align-items:center;justify-content:center}
+              .card{max-width:520px;width:100%;background:#154234;border:1px solid rgba(255,211,106,.35);border-radius:20px;padding:24px;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.35)}
+              h1{margin:0 0 8px;color:#ffd36a;font-size:24px}
+              p{color:#dce9e2;line-height:1.7;font-size:14px}
+              .btn{display:inline-block;margin-top:14px;background:#ffd36a;color:#0e2e24;text-decoration:none;font-weight:700;padding:14px 24px;border-radius:14px;font-size:16px}
+              .meta{margin-top:14px;font-size:12px;color:#b8d0c4}
+            </style>
+          </head>
+          <body>
+            <div class="card">
+              <h1>تطبيق زاد المسلم — الإصدار ${APP_VERSION}</h1>
+              <p>ملف APK رسمي موقّع، يدعم التحميل المباشر السريع واستئناف التحميل عند انقطاع الشبكة بدون تسجيل دخول.</p>
+              <a class="btn" href="./zad-almuslim.apk" download="zad-almuslim.apk">تحميل التطبيق مباشرة (${SIZE_MB} MB)</a>
+              <div class="meta">الإصدار الحالي: ${APP_VERSION} • رابط دائم يتحدث تلقائيًا مع كل إصدار</div>
+            </div>
+          </body>
+          </html>
+          HTML
+          cp "$PAGES_WORK/index.html" "$PAGES_WORK/404.html"
+          cd "$PAGES_WORK"
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy permanent direct APK link for v${APP_VERSION}"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -f origin gh-pages
