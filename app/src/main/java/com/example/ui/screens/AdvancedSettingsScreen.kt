@@ -59,6 +59,7 @@ import com.example.data.PrayerStore
 import com.example.data.PreferencesManager
 import com.example.data.ResolvedPrayerTime
 import com.example.service.FloatingTasbeehService
+import com.example.ui.components.OtaContentSyncCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -264,14 +265,18 @@ fun AdvancedSettingsScreen(
                 }
             }
 
-            // 4. قسم صفحات المطور
+            // 4. قسم التحديثات الهوائية وصفحات المطور
             if (selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.DEVELOPER) {
                 item {
                     SettingsSectionHeader(
-                        title = "التواصل وصفحات المطور",
-                        subtitle = "روابط الدعم والقناة والمدونة ومنصة الذكاء الاصطناعي",
+                        title = "التحديثات الهوائية والتواصل",
+                        subtitle = "مزامنة المحتوى عبر الإنترنت وروابط المطور والدعم",
                         icon = Icons.Default.Verified
                     )
+                }
+
+                item {
+                    OtaContentSyncCard()
                 }
 
                 item {

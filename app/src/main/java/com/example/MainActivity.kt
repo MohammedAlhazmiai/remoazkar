@@ -104,6 +104,8 @@ import com.example.ui.theme.AppFonts
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.ShareUtil
 import com.example.worker.AppUpdateWorker
+import com.example.worker.OtaContentWorker
+import com.example.data.ota.OtaContentManager
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -152,7 +154,9 @@ class MainActivity : ComponentActivity() {
         }
         runStartupStep("smart reader history") { SmartReaderBus.load(applicationContext) }
         runStartupStep("hijri offset") { HijriCalendar.initOffset(applicationContext) }
+        runStartupStep("ota content init") { OtaContentManager.init(applicationContext) }
         runStartupStep("app update worker") { AppUpdateWorker.schedule(applicationContext) }
+        runStartupStep("ota content worker") { OtaContentWorker.schedule(applicationContext) }
 
         // تحميل بيانات القرآن وحصن المسلم في الذاكرة (خارج الخيط الرئيسي)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -447,9 +451,12 @@ private fun AppRoot(
         }
     }
 
-    // فحص تلقائي عبر الإنترنت عند فتح التطبيق أو دخول الشاشة الرئيسية لإظهار إشعار التحديث فورًا
+    // فحص تلقائي عبر الإنترنت عند فتح التطبيق أو دخول الشاشة الرئيسية لإظهار إشعار التحديث ومزامنة المحتوى الهوائي
     LaunchedEffect(currentRoute) {
         if (currentRoute == "home") {
+            launch {
+                OtaContentManager.sync(context, force = false)
+            }
             val forceLaunchCheck = !promptedThisProcess
             when (val result = updateChecker.check(force = forceLaunchCheck)) {
                 is UpdateCheckResult.Available -> {

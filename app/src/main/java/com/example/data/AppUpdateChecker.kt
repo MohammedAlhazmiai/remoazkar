@@ -69,12 +69,34 @@ class AppUpdateChecker(context: Context) {
                 return@withContext UpdateCheckResult.Available(repoUpdate)
             }
 
+            // 4) خطة احتياطية من ملف التحديث الهوائي الموثّق (ota/remote_content.json)
+            val otaUpdate = readFromOtaManifest()
+            if (otaUpdate != null) {
+                return@withContext UpdateCheckResult.Available(otaUpdate)
+            }
+
             apiUpdate
         } catch (_: Exception) {
             UpdateCheckResult.Failed
         } finally {
             preferences.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
         }
+    }
+
+    private fun readFromOtaManifest(): AppUpdateInfo? {
+        val meta = com.example.data.ota.OtaContentManager.cachedAppUpdateMeta() ?: return null
+        val comparison = compareDottedVersions(meta.latestVersion, BuildConfig.VERSION_NAME)
+            ?: return null
+        if (comparison <= 0) return null
+        val download = meta.downloadUrl.ifBlank { buildDirectApkUrl(meta.latestVersion) }
+        val release = meta.releaseUrl.ifBlank { RELEASES_LATEST_URL }
+        return AppUpdateInfo(
+            version = meta.latestVersion,
+            currentVersion = BuildConfig.VERSION_NAME,
+            releaseNotes = meta.releaseNotes,
+            downloadUrl = download,
+            releaseUrl = release
+        )
     }
 
     private fun fetchFromLatestReleaseApi(): UpdateCheckResult {

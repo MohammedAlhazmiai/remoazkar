@@ -8,4 +8,19 @@
     <string name="shortcut_audio_long">تشغيل الأذكار الصوتية البشرية</string>
     <string name="hijri_widget_name">التاريخ الهجري والمناسبات</string>
     <string name="hijri_widget_description">يعرض التاريخ الهجري اليومي والصلاة القادمة والمناسبة الإسلامية على شاشة الهاتف الرئيسية</string>
+    <string name="ota_card_title">التحديث الهوائي للمحتوى</string>
+    <string name="ota_card_badge_active">محتوى محدّث</string>
+    <string name="ota_card_badge_default">المحتوى المدمج</string>
+    <string name="ota_card_description">يسمح بتحديث الأذكار الإضافية والتنبيهات والمناسبات والخلفيات والإعدادات عبر الإنترنت دون إعادة بناء ملف APK. التغييرات البرمجية أو الصلاحيات الجديدة تتطلب إصدار APK جديد وفق سياسات أندرويد وGoogle Play.</string>
+    <string name="ota_sync_now">فحص وتحديث المحتوى الآن</string>
+    <string name="ota_syncing">جارٍ مزامنة المحتوى…</string>
+    <string name="ota_reset_defaults">استعادة الافتراضي</string>
+    <string name="ota_version_label">إصدار المحتوى المطبق: %1$s</string>
+    <string name="ota_version_bundled">النسخة المدمجة داخل التطبيق</string>
+    <string name="ota_extra_azkar_count">الأذكار الإضافية المتزامنة: %1$d</string>
+    <string name="ota_status_updated">تم تحديث المحتوى الهوائي إلى الإصدار %1$d بنجاح.</string>
+    <string name="ota_status_up_to_date">المحتوى محدث بالفعل إلى آخر إصدار (%1$d).</string>
+    <string name="ota_status_reset">تمت استعادة المحتوى الافتراضي المدمج داخل التطبيق.</string>
+    <string name="ota_announcement_dismiss">إغلاق الإعلان</string>
+    <string name="ota_announcement_open">فتح الرابط</string>
 </resources>

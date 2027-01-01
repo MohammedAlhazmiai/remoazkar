@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": 1,
+  "minAppVersionCode": 14,
+  "updatedAt": "2027-01-01T00:00:00Z",
+  "featureFlags": {
+    "showAnnouncementBanner": true,
+    "showDailyHighlight": true,
+    "enableRemoteOccasions": true,
+    "enableRemoteWallpapers": true
+  },
+  "announcement": {
+    "id": "welcome_ota_v1",
+    "enabled": false,
+    "title": "تنبيه من تطبيق زاد المسلم",
+    "body": "يمكنك الآن تحديث الأذكار والتنبيهات والمناسبات عبر الإنترنت دون الحاجة لإعادة تثبيت التطبيق.",
+    "ctaLabel": "قناة التلجرام",
+    "ctaUrl": "https://t.me/moh_alymani1",
+    "dismissible": true
+  },
+  "dailyHighlight": {
+    "enabled": false,
+    "text": "",
+    "source": ""
+  },
+  "extraShortAzkar": [
+    {
+      "title": "دعاء مأثور",
+      "text": "ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار"
+    },
+    {
+      "title": "ذكر جامع",
+      "text": "اللهم أعنا على ذكرك وشكرك وحسن عبادتك"
+    }
+  ],
+  "occasions": [],
+  "remoteWallpapers": [],
+  "appUpdate": {
+    "latestVersion": "2.4",
+    "downloadUrl": "https://github.com/MohammedAlhazmiai/remoazkar/releases/download/v2.4/zad-almuslim-v2.4.apk",
+    "releaseUrl": "https://github.com/MohammedAlhazmiai/remoazkar/releases/latest",
+    "releaseNotes": "إضافة نظام التحديثات الهوائية للمحتوى والإعدادات (OTA) لتحديث الأذكار والتنبيهات والمناسبات والخلفيات دون إعادة بناء APK."
+  }
+}

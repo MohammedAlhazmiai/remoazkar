@@ -36,10 +36,26 @@ object ShortTextAzkarCatalog {
         ShortTextZikr("استغاثة ودعاء", "يا حي يا قيوم برحمتك أستغيث")
     )
 
+    fun effectiveItems(): List<ShortTextZikr> {
+        val extras = com.example.data.ota.OtaContentManager.extraShortAzkar()
+        if (extras.isEmpty()) return items
+        val seen = items.mapTo(HashSet()) { it.text.trim() }
+        val merged = ArrayList<ShortTextZikr>(items.size + extras.size)
+        merged.addAll(items)
+        for (extra in extras) {
+            val cleanText = extra.text.trim()
+            if (cleanText.isNotEmpty() && seen.add(cleanText)) {
+                merged.add(ShortTextZikr(extra.title, cleanText))
+            }
+        }
+        return merged
+    }
+
     fun nextItem(context: Context): ShortTextZikr {
+        val list = effectiveItems()
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val idx = sp.getInt(KEY_NEXT_INDEX, 0).coerceIn(0, items.lastIndex)
-        sp.edit().putInt(KEY_NEXT_INDEX, (idx + 1) % items.size).apply()
-        return items[idx]
+        val idx = sp.getInt(KEY_NEXT_INDEX, 0).coerceIn(0, list.lastIndex)
+        sp.edit().putInt(KEY_NEXT_INDEX, (idx + 1) % list.size).apply()
+        return list[idx]
     }
 }

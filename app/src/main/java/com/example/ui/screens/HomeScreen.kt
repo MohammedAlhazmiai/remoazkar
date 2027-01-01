@@ -49,7 +49,11 @@ import com.example.data.QuranReaderPrefs
 import com.example.data.QuranRepository
 import com.example.data.RuqyahData
 import com.example.data.TtsManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.example.data.ota.OtaContentManager
 import com.example.ui.components.HomeOnboardingTourDialog
+import com.example.ui.components.OtaAnnouncementBanner
 import com.example.ui.components.SmartReaderBus
 import com.example.ui.components.copyDirectUpdateUrl
 import kotlinx.coroutines.launch
@@ -92,7 +96,11 @@ fun HomeScreen(
     khatmahActive: Boolean = false
 ) {
     val context = LocalContext.current
+    val otaState by OtaContentManager.state.collectAsStateWithLifecycle()
     val hijri = remember(HijriCalendar.offsetDays) { HijriCalendar.today() }
+    val activeOtaAnnouncement = remember(otaState) { OtaContentManager.activeAnnouncement() }
+    val activeOtaHighlight = remember(otaState) { OtaContentManager.activeDailyHighlight() }
+    val activeOtaOccasion = remember(otaState, hijri) { OtaContentManager.resolveActiveOccasion(hijri) }
     val prayerRevision = PrayerStore.revision
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -241,6 +249,19 @@ fun HomeScreen(
                 }
             }
             val activeSeason = if (customBitmap == null && !isPrayerBgActive) AppBackgroundStore.currentHomeSeason() else null
+            val remoteOccasionImageUrl = if (customBitmap == null && !isPrayerBgActive) {
+                activeOtaOccasion?.imageUrl?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            if (remoteOccasionImageUrl != null) {
+                AsyncImage(
+                    model = remoteOccasionImageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -268,16 +289,32 @@ fun HomeScreen(
                     )
                 }
             }
-            if (activeSeason != null) {
+            if (activeOtaAnnouncement != null) {
+                item(key = "ota_announcement_${activeOtaAnnouncement.id}") {
+                    OtaAnnouncementBanner(
+                        announcement = activeOtaAnnouncement,
+                        onDismiss = {
+                            OtaContentManager.dismissAnnouncement(context, activeOtaAnnouncement.id)
+                        }
+                    )
+                }
+            }
+            val bannerOccasionTitle = activeOtaOccasion?.title ?: activeSeason?.title
+            val bannerOccasionSubtitle = activeOtaOccasion?.subtitle ?: activeSeason?.subtitle
+            if (bannerOccasionTitle != null && bannerOccasionSubtitle != null) {
                 item {
                     SeasonalOccasionBanner(
-                        title = activeSeason.title,
-                        subtitle = activeSeason.subtitle
+                        title = bannerOccasionTitle,
+                        subtitle = bannerOccasionSubtitle
                     )
                 }
             }
             item {
-                HeroCard(daily)
+                HeroCard(
+                    chapter = daily,
+                    overrideText = activeOtaHighlight?.text,
+                    overrideSource = activeOtaHighlight?.source
+                )
             }
 
             item {
@@ -502,7 +539,17 @@ private fun HomeSectionTitle(title: String) {
 }
 
 @Composable
-private fun HeroCard(chapter: HisnChapter?) {
+private fun HeroCard(
+    chapter: HisnChapter?,
+    overrideText: String? = null,
+    overrideSource: String? = null
+) {
+    val displayText = overrideText?.takeIf { it.isNotBlank() }
+        ?: chapter?.preview
+        ?: "سبحان الله وبحمده، سبحان الله العظيم."
+    val displaySource = overrideSource?.takeIf { it.isNotBlank() }
+        ?: chapter?.title
+        ?: "من أذكار المسلم"
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent)
@@ -529,7 +576,7 @@ private fun HeroCard(chapter: HisnChapter?) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = chapter?.preview ?: "سبحان الله وبحمده، سبحان الله العظيم.",
+                    text = displayText,
                     fontSize = 17.sp,
                     lineHeight = 28.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -539,7 +586,7 @@ private fun HeroCard(chapter: HisnChapter?) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(
                         onClick = {
-                            TtsManager.toggle(chapter?.preview ?: "سبحان الله وبحمده، سبحان الله العظيم.")
+                            TtsManager.toggle(displayText)
                         }
                     ) {
                         Icon(
@@ -551,7 +598,7 @@ private fun HeroCard(chapter: HisnChapter?) {
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        chapter?.title ?: "من أذكار المسلم",
+                        displaySource,
                         fontSize = 11.sp,
                         color = Color.White.copy(alpha = 0.82f)
                     )
